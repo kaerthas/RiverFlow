@@ -1,0 +1,35 @@
+# 测试环境配置
+spring:
+  datasource:
+    dynamic:
+      primary: master
+      strict: false
+      datasource:
+        master:
+          url: jdbc:mysql://127.0.0.1:3306/riverflow?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+          username: root
+          password: java
+          driver-class-name: com.mysql.cj.jdbc.Driver
+          type: com.alibaba.druid.pool.DruidDataSource
+  redis:
+    host: 127.0.0.1
+    port: 6379
+    password:
+    database: 1
+
+# 登录锁定：测试环境缩短锁定时间
+login:
+  lock:
+    max-fail-times: 5
+    lock-minutes: 1
+
+# 验证码：测试环境关闭二次验证，避免干扰
+# 注意：LoginLockService 不依赖验证码配置
+captcha:
+  secondary:
+    enabled: false
+
+# JWT
+jwt:
+  secret: test-jwt-secret-key-2024-spring-boot
+  expiration: 86400000
