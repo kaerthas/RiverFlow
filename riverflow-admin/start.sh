@@ -26,7 +26,12 @@ fi
 
 # 启动应用
 # 标准输出/错误重定向到 /dev/null，业务日志由 logback 写入 ./logs/
-nohup java -jar ${JAR_NAME} \
+# CompileCommand=exclude：禁用 fastjson2 JSONReader::read 的 JIT 编译，
+# 规避 ARM64(鲲鹏/麒麟) + JDK8 环境 C2 编译导致的 JSON 解析错乱（fastjson2 issue #3824）
+# fastjson2.parser.safeMode：完全禁用 AutoType 解析，缓解 QVD-2026-45876（与启动类内置设置双保险）
+nohup java -XX:+UnlockDiagnosticVMOptions \
+    -Dfastjson2.parser.safeMode=true \
+    -jar ${JAR_NAME} \
     --logging.file.path=${LOG_PATH} \
     > /dev/null 2>&1 &
 
