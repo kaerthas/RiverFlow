@@ -5,6 +5,8 @@ import cloud.tianai.captcha.application.vo.ImageCaptchaVO;
 import cloud.tianai.captcha.common.constant.CaptchaTypeConstant;
 import cloud.tianai.captcha.common.response.ApiResponse;
 import cloud.tianai.captcha.validator.common.model.dto.ImageCaptchaTrack;
+import com.riverflow.admin.service.CaptchaTrackBehaviorChecker;
+import com.riverflow.admin.service.IpRateLimitService;
 import com.riverflow.common.result.R;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -28,13 +31,22 @@ public class CaptchaController {
     @Autowired
     private ImageCaptchaApplication imageCaptchaApplication;
 
+    @Autowired
+    private CaptchaTrackBehaviorChecker trackBehaviorChecker;
+
+    @Autowired
+    private IpRateLimitService ipRateLimitService;
+
     /**
      * 生成验证码
      * <p>
      * 返回结构需符合 tianai-captcha-web-sdk 约定：{code:200, data:{...}}
      */
     @PostMapping("/generate")
-    public R<ImageCaptchaVO> generate() {
+    public R<ImageCaptchaVO> generate(HttpServletRequest httpRequest) {
+        if (!ipRateLimitService.allowCaptchaGenerate(httpRequest)) {
+            return R.fail("操作过于频繁，请稍后再试");
+        }
         ApiResponse<ImageCaptchaVO> response = imageCaptchaApplication.generateCaptcha(CaptchaTypeConstant.SLIDER);
         if (!response.isSuccess()) {
             log.warn("生成验证码失败: {}", response.getMsg());
@@ -49,9 +61,19 @@ public class CaptchaController {
      * 返回结构需符合 tianai-captcha-web-sdk 约定：{code:200, data:{id:'xxx'}} 或 {code:500, msg:'xxx'}
      */
     @PostMapping("/check")
-    public R<Map<String, String>> check(@RequestBody CaptchaCheckRequest request) {
+    public R<Map<String, String>> check(@RequestBody CaptchaCheckRequest request, HttpServletRequest httpRequest) {
+        if (!ipRateLimitService.allowCaptchaCheck(httpRequest)) {
+            return R.fail("操作过于频繁，请稍后再试");
+        }
         if (request == null || request.getId() == null || request.getData() == null) {
             return R.fail("验证码参数不能为空");
+        }
+
+        // 轨迹行为校验：拦截匀速直线等程序化轨迹
+        String behaviorFailReason = trackBehaviorChecker.validate(request.getData());
+        if (behaviorFailReason != null) {
+            log.debug("验证码轨迹行为校验不通过: {}", behaviorFailReason);
+            return R.fail("验证失败，请重试");
         }
 
         ApiResponse<?> response = imageCaptchaApplication.matching(request.getId(), request.getData());

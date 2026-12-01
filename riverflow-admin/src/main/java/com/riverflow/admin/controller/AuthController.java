@@ -3,6 +3,7 @@ package com.riverflow.admin.controller;
 import cloud.tianai.captcha.application.ImageCaptchaApplication;
 import cloud.tianai.captcha.spring.plugins.secondary.SecondaryVerificationApplication;
 import com.riverflow.admin.infra.security.JwtUtil;
+import com.riverflow.admin.service.IpRateLimitService;
 import com.riverflow.admin.service.LoginLockService;
 import com.riverflow.admin.service.SysUserService;
 import com.riverflow.api.entity.SysUser;
@@ -14,6 +15,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,6 +42,9 @@ public class AuthController {
     @Autowired
     private LoginLockService loginLockService;
 
+    @Autowired
+    private IpRateLimitService ipRateLimitService;
+
     /**
      * 初始化默认管理员账户（仅开发测试用）
      */
@@ -63,7 +68,12 @@ public class AuthController {
      * 登录
      */
     @PostMapping("/login")
-    public R<Map<String, Object>> login(@RequestBody LoginRequest request) {
+    public R<Map<String, Object>> login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        // 0. IP 维度限流，防跨账号口令喷洒（与账号锁定互补）
+        if (!ipRateLimitService.allowLogin(httpRequest)) {
+            return R.fail("操作过于频繁，请稍后再试");
+        }
+
         if (request == null || request.getUsername() == null || request.getPassword() == null) {
             return R.fail("用户名或密码不能为空");
         }
