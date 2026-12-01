@@ -116,6 +116,29 @@ export function getFlowEdges(flowId) {
   })
 }
 
+// 流程应用（流程定义页左侧目录）
+export function getFlowAppList() {
+  return request({
+    url: '/workflow/app/list',
+    method: 'get'
+  })
+}
+
+export function saveFlowApp(data) {
+  return request({
+    url: '/workflow/app',
+    method: 'post',
+    data
+  })
+}
+
+export function deleteFlowApp(id) {
+  return request({
+    url: `/workflow/app/${id}`,
+    method: 'delete'
+  })
+}
+
 // 流程实例
 export function getFlowInstanceList(params) {
   return request({

@@ -1,5 +1,70 @@
 <template>
   <div class="rf-list-page">
+    <div class="fd-layout">
+      <!-- 左侧流程目录（可折叠） -->
+      <aside v-if="!catalogCollapsed" class="fd-catalog">
+        <div class="catalog-header">
+          <span class="catalog-title">流程目录</span>
+          <span class="catalog-header-ops">
+            <el-tooltip content="新建目录" placement="top">
+              <button class="catalog-add-btn" @click="handleAddApp">
+                <el-icon :size="14"><Plus /></el-icon>
+              </button>
+            </el-tooltip>
+            <el-tooltip content="收起目录" placement="top">
+              <button class="catalog-add-btn" @click="toggleCatalog(true)">
+                <el-icon :size="14"><Fold /></el-icon>
+              </button>
+            </el-tooltip>
+          </span>
+        </div>
+        <div class="catalog-list">
+          <div
+            class="catalog-item"
+            :class="{ active: selectedAppCode === '' }"
+            @click="selectCatalog('')"
+          >
+            <el-icon class="catalog-icon"><Grid /></el-icon>
+            <span class="catalog-name">全部流程</span>
+            <span class="catalog-count">{{ catalogTotalCount }}</span>
+          </div>
+          <div
+            v-for="app in appList"
+            :key="app.id"
+            class="catalog-item"
+            :class="{ active: selectedAppCode === app.appCode }"
+            @click="selectCatalog(app.appCode)"
+          >
+            <el-icon class="catalog-icon"><Folder /></el-icon>
+            <span class="catalog-name" :title="app.appName">{{ app.appName }}</span>
+            <span class="catalog-count">{{ app.flowCount || 0 }}</span>
+            <span class="catalog-ops" @click.stop>
+              <el-icon title="重命名" @click="handleEditApp(app)"><Edit /></el-icon>
+              <el-icon title="删除目录" @click="handleDeleteApp(app)"><Delete /></el-icon>
+            </span>
+          </div>
+          <div
+            class="catalog-item ungrouped"
+            :class="{ active: selectedAppCode === UNGROUPED }"
+            @click="selectCatalog(UNGROUPED)"
+          >
+            <el-icon class="catalog-icon"><FolderOpened /></el-icon>
+            <span class="catalog-name">未分组</span>
+            <span class="catalog-count">{{ ungroupedCount }}</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 目录收起后的展开条 -->
+      <div v-else class="fd-catalog-collapsed" @click="toggleCatalog(false)">
+        <el-tooltip content="展开目录" placement="right">
+          <el-icon><Expand /></el-icon>
+        </el-tooltip>
+        <span class="collapsed-label">流程目录</span>
+      </div>
+
+      <!-- 右侧主内容 -->
+      <div class="fd-main">
     <!-- 页面头部 -->
     <div class="rf-list-header">
       <div>
@@ -126,7 +191,7 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="262" fixed="right" align="center">
+        <el-table-column label="操作" width="230" fixed="right" align="center">
           <template #default="{ row }">
             <div class="rf-actions">
               <el-tooltip content="设计" placement="top">
@@ -144,29 +209,9 @@
                   <el-icon><Download /></el-icon>
                 </button>
               </el-tooltip>
-              <el-tooltip content="创建新版本" placement="top">
-                <button class="action-btn info" @click="handleCopyVersion(row)">
-                  <el-icon><CopyDocument /></el-icon>
-                </button>
-              </el-tooltip>
-              <el-tooltip content="复制为新流程" placement="top">
-                <button class="action-btn info" @click="handleDuplicate(row)">
-                  <el-icon><Files /></el-icon>
-                </button>
-              </el-tooltip>
               <el-tooltip v-if="row.status === 1" content="手动执行一次（不影响定时任务开关）" placement="top">
                 <button class="action-btn success" @click="handleRunOnce(row)">
                   <el-icon><CaretRight /></el-icon>
-                </button>
-              </el-tooltip>
-              <el-tooltip v-if="row.status === 1 && row.executionMode === 'SYNC'" content="同步调试" placement="top">
-                <button class="action-btn success" @click="handleSyncDebug(row)">
-                  <el-icon><VideoPlay /></el-icon>
-                </button>
-              </el-tooltip>
-              <el-tooltip content="查看历史版本" placement="top">
-                <button class="action-btn" @click="handleViewVersions(row)">
-                  <el-icon><Clock /></el-icon>
                 </button>
               </el-tooltip>
               <el-tooltip content="编辑" placement="top">
@@ -174,6 +219,27 @@
                   <el-icon><Edit /></el-icon>
                 </button>
               </el-tooltip>
+              <el-dropdown trigger="click" placement="bottom-end" popper-class="rf-action-dropdown">
+                <button class="action-btn" @click.stop>
+                  <el-icon><MoreFilled /></el-icon>
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item @click="handleCopyVersion(row)">
+                      <el-icon><CopyDocument /></el-icon>创建新版本
+                    </el-dropdown-item>
+                    <el-dropdown-item @click="handleDuplicate(row)">
+                      <el-icon><Files /></el-icon>复制为新流程
+                    </el-dropdown-item>
+                    <el-dropdown-item v-if="row.status === 1 && row.executionMode === 'SYNC'" @click="handleSyncDebug(row)">
+                      <el-icon><VideoPlay /></el-icon>同步调试
+                    </el-dropdown-item>
+                    <el-dropdown-item @click="handleViewVersions(row)">
+                      <el-icon><Clock /></el-icon>历史版本
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
               <el-tooltip content="删除" placement="top">
                 <button class="action-btn danger" @click="handleDelete(row)">
                   <el-icon><Delete /></el-icon>
@@ -210,6 +276,30 @@
         />
       </div>
     </div>
+      </div>
+    </div>
+
+    <!-- 目录新建/编辑弹窗 -->
+    <el-dialog v-model="appDialogVisible" :title="appForm.id ? '编辑目录' : '新建目录'" width="480px" destroy-on-close>
+      <el-form :model="appForm" label-width="90px">
+        <el-form-item label="目录编码" required>
+          <el-input v-model="appForm.appCode" placeholder="如：gov-affairs（保存后不可修改）" :disabled="!!appForm.id" maxlength="50" />
+        </el-form-item>
+        <el-form-item label="目录名称" required>
+          <el-input v-model="appForm.appName" placeholder="请输入目录名称" maxlength="50" show-word-limit />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="appForm.description" type="textarea" :rows="2" placeholder="选填" maxlength="200" />
+        </el-form-item>
+        <el-form-item label="排序号">
+          <el-input-number v-model="appForm.sortNo" :min="0" :max="9999" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="appDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="appSaving" @click="confirmApp">保存</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 编辑弹窗 -->
     <el-dialog v-model="editVisible" title="编辑流程" width="860px" destroy-on-close class="edit-dialog">
@@ -222,6 +312,11 @@
         </el-form-item>
         <el-form-item label="绑定事项">
           <el-input v-model="editForm.itemCode" placeholder="请输入事项编码" />
+        </el-form-item>
+        <el-form-item label="所属目录">
+          <el-select v-model="editForm.appCode" placeholder="未分组" clearable style="width: 100%">
+            <el-option v-for="app in appList" :key="app.appCode" :label="app.appName" :value="app.appCode" />
+          </el-select>
         </el-form-item>
         <el-form-item label="执行模式">
           <el-select v-model="editForm.executionMode" style="width: 100%">
@@ -403,7 +498,7 @@
 
     <!-- 历史版本弹窗 -->
     <el-dialog v-model="versionVisible" :title="`历史版本 - ${versionFlowName}`" width="720px" destroy-on-close>
-      <el-table :data="versionData" v-loading="versionLoading" size="small">
+      <el-table :data="versionData" v-loading="versionLoading" size="small" class="rf-data-table">
         <el-table-column prop="version" label="版本" width="80" align="center">
           <template #default="{ row }">
             <span class="rf-mono">v{{ row.version }}</span>
@@ -471,14 +566,17 @@ import {
   executeSyncFlow,
   previewCronTimes,
   updateCronStatus,
-  startFlowInstance
+  startFlowInstance,
+  getFlowAppList,
+  saveFlowApp,
+  deleteFlowApp
 } from '@/api/workflow'
 
 const router = useRouter()
 const loading = ref(false)
 const editVisible = ref(false)
 const editLoading = ref(false)
-const editForm = reactive({ id: null, flowCode: '', flowName: '', itemCode: '', executionMode: 'ASYNC', triggerType: 'manual', triggerConfig: '', inputParams: '', outputParams: '' })
+const editForm = reactive({ id: null, flowCode: '', flowName: '', itemCode: '', appCode: '', executionMode: 'ASYNC', triggerType: 'manual', triggerConfig: '', inputParams: '', outputParams: '' })
 
 // cron 表达式预览
 const cronPreviewTimes = ref([])
@@ -514,6 +612,114 @@ const flowOutputParams = ref([])
 const searchForm = reactive({ keyword: '', status: '', triggerType: '', executionMode: '', showAllVersions: false })
 const pagination = reactive({ page: 1, size: 10, total: 0 })
 const tableData = ref([])
+
+// 流程目录（复用流程应用）
+const UNGROUPED = '__ungrouped__'
+const appList = ref([])
+const ungroupedCount = ref(0)
+const selectedAppCode = ref('')
+const appDialogVisible = ref(false)
+const appSaving = ref(false)
+const appForm = reactive({ id: null, appCode: '', appName: '', description: '', sortNo: 0 })
+
+// 目录面板折叠状态（localStorage 记忆）
+const catalogCollapsed = ref(localStorage.getItem('fd-catalog-collapsed') === '1')
+
+function toggleCatalog(collapsed) {
+  catalogCollapsed.value = collapsed
+  localStorage.setItem('fd-catalog-collapsed', collapsed ? '1' : '0')
+}
+
+// 「全部流程」计数 = 各目录流程数 + 未分组数（同流程多版本只计一次）
+const catalogTotalCount = computed(() =>
+  appList.value.reduce((sum, app) => sum + (Number(app.flowCount) || 0), 0) + ungroupedCount.value
+)
+
+async function loadAppList() {
+  try {
+    const res = await getFlowAppList()
+    appList.value = (res && res.apps) || []
+    ungroupedCount.value = Number(res && res.ungroupedCount) || 0
+  } catch (e) {
+    console.error('加载流程目录失败', e)
+  }
+}
+
+function selectCatalog(code) {
+  if (selectedAppCode.value === code) return
+  selectedAppCode.value = code
+  pagination.page = 1
+  handleSearch()
+}
+
+function handleAddApp() {
+  Object.assign(appForm, { id: null, appCode: '', appName: '', description: '', sortNo: 0 })
+  appDialogVisible.value = true
+}
+
+function handleEditApp(app) {
+  Object.assign(appForm, {
+    id: app.id,
+    appCode: app.appCode,
+    appName: app.appName,
+    description: app.description || '',
+    sortNo: app.sortNo ?? 0
+  })
+  appDialogVisible.value = true
+}
+
+async function confirmApp() {
+  if (!appForm.id && !(appForm.appCode || '').trim()) {
+    ElMessage.warning('请输入目录编码')
+    return
+  }
+  if (!(appForm.appName || '').trim()) {
+    ElMessage.warning('请输入目录名称')
+    return
+  }
+  appSaving.value = true
+  try {
+    await saveFlowApp({
+      id: appForm.id || undefined,
+      appCode: (appForm.appCode || '').trim(),
+      appName: (appForm.appName || '').trim(),
+      description: appForm.description || '',
+      sortNo: appForm.sortNo
+    })
+    ElMessage.success('保存成功')
+    appDialogVisible.value = false
+    loadAppList()
+  } catch (e) {
+    ElMessage.error('保存失败: ' + (e.message || e))
+  } finally {
+    appSaving.value = false
+  }
+}
+
+async function handleDeleteApp(app) {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除目录「${app.appName}」？目录下仍有流程时无法删除。`,
+      '删除确认',
+      { type: 'warning' }
+    )
+  } catch (e) {
+    return
+  }
+  try {
+    await deleteFlowApp(app.id)
+    ElMessage.success('删除成功')
+    // 当前正筛选被删目录时切回全部流程
+    if (selectedAppCode.value === app.appCode) {
+      selectedAppCode.value = ''
+      pagination.page = 1
+      handleSearch()
+    }
+    loadAppList()
+  } catch (e) {
+    ElMessage.error('删除失败: ' + (e.message || e))
+  }
+}
 
 // 同步调试
 const syncDebugVisible = ref(false)
@@ -564,6 +770,8 @@ async function handleSearch() {
       status: searchForm.status !== '' ? searchForm.status : undefined,
       triggerType: searchForm.triggerType || undefined,
       executionMode: searchForm.executionMode || undefined,
+      appCode: selectedAppCode.value && selectedAppCode.value !== UNGROUPED ? selectedAppCode.value : undefined,
+      ungrouped: selectedAppCode.value === UNGROUPED ? true : undefined,
       showAllVersions: searchForm.showAllVersions || undefined
     })
     if (res && res.records) {
@@ -740,6 +948,7 @@ function handleEdit(row) {
     flowCode: row.flowCode,
     flowName: row.flowName,
     itemCode: row.itemCode,
+    appCode: row.appCode || '',
     executionMode: row.executionMode || 'ASYNC',
     triggerType: row.triggerType || 'manual',
     triggerConfig: row.triggerConfig || '',
@@ -982,6 +1191,8 @@ async function confirmEdit() {
       id: editForm.id,
       flowName: editForm.flowName,
       itemCode: editForm.itemCode,
+      // 空串表示清除归属（后端语义：null=保留原归属，空串=移入未分组）
+      appCode: editForm.appCode || '',
       executionMode: editForm.executionMode,
       triggerType: editForm.triggerType,
       triggerConfig: editForm.triggerType === 'cron' ? (editForm.triggerConfig || '').trim() : undefined,
@@ -992,6 +1203,7 @@ async function confirmEdit() {
     ElMessage.success('保存成功')
     editVisible.value = false
     handleSearch()
+    loadAppList()
   } catch (e) {
     ElMessage.error('保存失败: ' + (e.message || e))
   } finally {
@@ -1005,6 +1217,7 @@ async function handleDelete(row) {
     await deleteFlowDefinition(row.id)
     ElMessage.success('删除成功')
     handleSearch()
+    loadAppList()
   } catch (e) {
     if (e !== 'cancel') ElMessage.error('删除失败: ' + (e.message || e))
   }
@@ -1068,11 +1281,196 @@ async function confirmSyncDebug() {
 }
 
 onMounted(() => {
+  loadAppList()
   handleSearch()
 })
 </script>
 
 <style scoped lang="scss">
+// 目录布局：左侧目录面板 + 右侧主内容
+.fd-layout {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.fd-catalog {
+  width: 220px;
+  flex-shrink: 0;
+  background: #fff;
+  border: 1px solid var(--rf-border-light, #edf0f4);
+  border-radius: 10px;
+  padding: 14px 10px;
+  position: sticky;
+  top: 0;
+
+  .catalog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px 10px;
+    border-bottom: 1px solid #f1f5f9;
+    margin-bottom: 8px;
+
+    .catalog-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--rf-text-secondary);
+      letter-spacing: 0.02em;
+    }
+
+    .catalog-header-ops {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .catalog-add-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: none;
+      background: var(--rf-primary-light, #eff6ff);
+      color: var(--rf-primary, #2563eb);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+
+      &:hover {
+        background: var(--rf-primary, #2563eb);
+        color: #fff;
+      }
+    }
+  }
+
+  .catalog-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--rf-text-main);
+    transition: background 0.15s;
+    position: relative;
+
+    .catalog-icon {
+      flex-shrink: 0;
+      color: var(--rf-text-muted);
+      font-size: 15px;
+    }
+
+    .catalog-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .catalog-count {
+      flex-shrink: 0;
+      font-size: 11px;
+      color: var(--rf-text-muted);
+      background: #f1f5f9;
+      border-radius: 8px;
+      padding: 1px 7px;
+      min-width: 22px;
+      text-align: center;
+    }
+
+    .catalog-ops {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: none;
+      gap: 6px;
+      background: inherit;
+      padding-left: 4px;
+
+      .el-icon {
+        font-size: 13px;
+        color: var(--rf-text-muted);
+
+        &:hover {
+          color: var(--rf-primary, #2563eb);
+        }
+      }
+    }
+
+    &:hover {
+      background: #f8fafc;
+
+      .catalog-count {
+        visibility: hidden;
+      }
+
+      .catalog-ops {
+        display: inline-flex;
+      }
+    }
+
+    &.active {
+      background: var(--rf-primary-light, #eff6ff);
+      color: var(--rf-primary, #2563eb);
+      font-weight: 600;
+
+      .catalog-icon {
+        color: var(--rf-primary, #2563eb);
+      }
+
+      .catalog-count {
+        background: rgba(37, 99, 235, 0.12);
+        color: var(--rf-primary, #2563eb);
+      }
+    }
+
+    &.ungrouped {
+      border-top: 1px dashed #e2e8f0;
+      margin-top: 6px;
+      padding-top: 10px;
+      border-radius: 0 0 8px 8px;
+    }
+  }
+}
+
+.fd-main {
+  flex: 1;
+  min-width: 0;
+}
+
+// 目录收起后的窄展开条
+.fd-catalog-collapsed {
+  width: 36px;
+  flex-shrink: 0;
+  background: #fff;
+  border: 1px solid var(--rf-border-light, #edf0f4);
+  border-radius: 10px;
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: var(--rf-text-muted);
+  position: sticky;
+  top: 0;
+  transition: all 0.15s;
+
+  &:hover {
+    color: var(--rf-primary, #2563eb);
+    border-color: var(--rf-primary, #2563eb);
+  }
+
+  .collapsed-label {
+    writing-mode: vertical-lr;
+    font-size: 12px;
+    letter-spacing: 0.2em;
+  }
+}
+
 .edit-dialog {
   :deep(.el-dialog__header) {
     padding: 20px 24px 12px;

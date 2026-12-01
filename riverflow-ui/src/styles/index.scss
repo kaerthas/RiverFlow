@@ -425,6 +425,15 @@ body {
     word-break: keep-all !important;
   }
 
+  // 胶囊标签列（状态/触发方式等）关闭省略号：
+  // 模板中 </span> 后的换行会被编译为空格文本节点，nowrap 下随胶囊一起排版，
+  // 内容超宽时 el-table 的 text-overflow:ellipsis 会把截断的空格渲染成省略号（看着像 ".."）
+  .el-table__cell .cell:has(> .rf-status),
+  .el-table__cell .cell:has(> .rf-tag),
+  .el-table__cell .cell:has(> .rf-actions) {
+    text-overflow: clip !important;
+  }
+
   // 允许换行的列（如 URL、长文本）
   .cell-wrap .cell {
     white-space: normal !important;
@@ -659,6 +668,21 @@ body {
     &.info:hover {
       color: var(--rf-info);
       background: var(--rf-info-bg);
+    }
+  }
+}
+
+// 操作列「更多」下拉菜单
+.rf-action-dropdown {
+  .el-dropdown-menu__item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+
+    .el-icon {
+      margin-right: 0;
+      font-size: 14px;
     }
   }
 }

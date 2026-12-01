@@ -75,6 +75,8 @@ public class WorkflowController {
             @RequestParam(value = "status", required = false) Integer status,
             @RequestParam(value = "triggerType", required = false) String triggerType,
             @RequestParam(value = "executionMode", required = false) String executionMode,
+            @RequestParam(value = "appCode", required = false) String appCode,
+            @RequestParam(value = "ungrouped", required = false) Boolean ungrouped,
             @RequestParam(value = "showAllVersions", required = false) Boolean showAllVersions) {
 
         boolean allVersions = showAllVersions != null && showAllVersions;
@@ -86,6 +88,11 @@ public class WorkflowController {
         if (status != null) qw.eq("status", status);
         if (triggerType != null && !triggerType.isEmpty()) qw.eq("trigger_type", triggerType);
         if (executionMode != null && !executionMode.isEmpty()) qw.eq("execution_mode", executionMode);
+        if (appCode != null && !appCode.isEmpty()) qw.eq("app_code", appCode);
+        // 只看未分组流程：app_code 为 NULL 或空串
+        if (ungrouped != null && ungrouped) {
+            qw.and(w -> w.isNull("app_code").or().eq("app_code", ""));
+        }
         qw.orderByDesc("create_time");
 
         if (allVersions) {
@@ -165,6 +172,11 @@ public class WorkflowController {
                 }
                 if (definition.getItemCode() == null || definition.getItemCode().isEmpty()) {
                     definition.setItemCode(exist.getItemCode());
+                }
+                // 设计器等入口保存时不传 appCode，需保留原归属；
+                // 列表页编辑弹窗传空字符串表示清除归属（空串会正常落库）
+                if (definition.getAppCode() == null) {
+                    definition.setAppCode(exist.getAppCode());
                 }
             }
         }

@@ -65,6 +65,7 @@ public class FlowDefinitionServiceImpl extends ServiceImpl<FlowDefinitionMapper,
         target.setFlowName(source.getFlowName());
         target.setVersion(newVersion);
         target.setItemCode(source.getItemCode());
+        target.setAppCode(source.getAppCode());
         target.setTriggerType(source.getTriggerType());
         target.setTriggerConfig(source.getTriggerConfig());
         // 继承定时开关状态，避免发布新版本后定时任务意外停止
@@ -136,6 +137,7 @@ public class FlowDefinitionServiceImpl extends ServiceImpl<FlowDefinitionMapper,
         target.setFlowName(newFlowName.trim());
         target.setVersion(1);
         target.setItemCode(source.getItemCode());
+        target.setAppCode(source.getAppCode());
         target.setTriggerType(source.getTriggerType());
         target.setTriggerConfig(source.getTriggerConfig());
         // 全新流程的定时任务默认停用，发布后需手动启动

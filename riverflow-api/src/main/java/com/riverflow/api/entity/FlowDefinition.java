@@ -36,6 +36,11 @@ public class FlowDefinition extends BaseEntity {
     private String itemCode;
 
     /**
+     * 所属应用编码
+     */
+    private String appCode;
+
+    /**
      * 触发方式：cron-定时 event-事件 manual-手动
      */
     private String triggerType;
