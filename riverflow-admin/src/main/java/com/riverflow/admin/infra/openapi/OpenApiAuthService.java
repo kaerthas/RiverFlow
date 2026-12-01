@@ -66,7 +66,15 @@ public class OpenApiAuthService {
         );
 
         if (api == null) {
-            // 接口未注册，不在这里处理 404，交给 Controller 返回
+            // 接口未注册：不直接放行，按默认策略执行认证。
+            // 否则未认证者可凭"接口不存在"与业务错误的响应差异枚举已注册接口（存在性 oracle）
+            String defaultAuthType = authProperties.getDefaultAuthType();
+            if ("sign".equalsIgnoreCase(defaultAuthType)) {
+                return verifySignature(request, null);
+            }
+            if (!"none".equalsIgnoreCase(defaultAuthType)) {
+                return OpenApiAuthResult.fail(401, "未认证的访问");
+            }
             return OpenApiAuthResult.ok();
         }
 

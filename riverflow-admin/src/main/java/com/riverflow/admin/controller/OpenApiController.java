@@ -1,6 +1,7 @@
 package com.riverflow.admin.controller;
 
 import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONException;
 import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.dynamic.datasource.DynamicRoutingDataSource;
@@ -44,10 +45,13 @@ import org.springframework.web.bind.annotation.*;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URLEncoder;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -352,7 +356,9 @@ public class OpenApiController {
                         .eq("del_flag", 0)
         );
         if (api == null) {
-            return R.fail("接口不存在: " + method + " " + path);
+            // 未注册接口返回 404，且不回显请求路径，避免与已注册接口的错误响应形成可区分差异
+            response.setStatus(404);
+            return R.fail(404, "接口不存在");
         }
 
         Map<String, Object> params = readRequestParams(request);
@@ -481,16 +487,17 @@ public class OpenApiController {
 
     /**
      * 从请求体中读取 JSON 并解析为 Map
+     * 直接读取原始字节后显式解码：解析失败时可输出字节级十六进制日志，
+     * 用于排查客户端脏数据、编码问题及 ARM64 环境 fastjson2 JIT 异常（issue #3824）
      */
     @SuppressWarnings("unchecked")
     private Map<String, Object> readBodyAsMap(HttpServletRequest request) {
-        try (BufferedReader reader = request.getReader()) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line);
-            }
-            String body = sb.toString().trim();
+        byte[] bodyBytes = null;
+        try {
+            bodyBytes = readAllBytes(request.getInputStream());
+            String encoding = request.getCharacterEncoding();
+            String body = new String(bodyBytes,
+                    encoding != null ? Charset.forName(encoding) : StandardCharsets.UTF_8).trim();
             if (body.isEmpty()) {
                 return new HashMap<>();
             }
@@ -502,10 +509,45 @@ public class OpenApiController {
             Map<String, Object> wrap = new HashMap<>();
             wrap.put("data", parsed);
             return wrap;
+        } catch (JSONException e) {
+            log.error("请求体 JSON 解析失败: {}, 原始字节(hex, 最多前512字节): {}",
+                    e.getMessage(), toHex(bodyBytes, 512));
+            throw e;
         } catch (IOException e) {
             log.warn("读取请求体失败: {}", e.getMessage());
             return new HashMap<>();
         }
+    }
+
+    /**
+     * 读取输入流的全部字节（JDK8 无 InputStream.readAllBytes）
+     */
+    private byte[] readAllBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] tmp = new byte[4096];
+        int n;
+        while ((n = in.read(tmp)) != -1) {
+            buf.write(tmp, 0, n);
+        }
+        return buf.toByteArray();
+    }
+
+    /**
+     * 字节数组转十六进制串，用于 JSON 解析失败时还原原始请求体
+     */
+    private String toHex(byte[] bytes, int maxBytes) {
+        if (bytes == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        int len = Math.min(bytes.length, maxBytes);
+        for (int i = 0; i < len; i++) {
+            sb.append(String.format("%02x", bytes[i])).append(' ');
+        }
+        if (bytes.length > maxBytes) {
+            sb.append("...[截断, 共").append(bytes.length).append("字节]");
+        }
+        return sb.toString();
     }
 
     /**
