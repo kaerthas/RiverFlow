@@ -87,9 +87,14 @@ mybatis-plus:
 
 # Knife4j API文档
 knife4j:
-  enable: true
+  enable: false
   setting:
     language: zh_cn
+springdoc:
+ api-docs:
+   enabled: false
+ swagger-ui:
+   enabled: false
 
 # Jasypt加密
 jasypt:
@@ -107,6 +112,12 @@ captcha:
     WORD_IMAGE_CLICK: 180000
   # 加载系统默认模板资源
   init-default-resource: true
+  # 验证码接口 IP 维度限流（防批量拉取验证码做离线求解）
+  rate-limit:
+    # 单 IP 每分钟生成验证码次数上限
+    generate-ip-max-per-minute: 10
+    # 单 IP 每分钟校验验证码次数上限
+    check-ip-max-per-minute: 30
   # 本地缓存（提升并发）
   # 注意：开启缓存需要每种验证码类型都有足够资源，否则启动会报错
   local-cache-enabled: false
@@ -126,6 +137,10 @@ login:
     max-fail-times: 5
     # 锁定时间（分钟）
     lock-minutes: 30
+  # 登录接口 IP 维度限流（防跨账号口令喷洒，与账号锁定互补）
+  rate-limit:
+    # 单 IP 每分钟登录请求次数上限
+    ip-max-per-minute: 20
 
 # JWT配置
 jwt:
@@ -178,9 +193,9 @@ riverflow:
     # nonce 防重放缓存时间（秒）
     nonce-expire: 600
     # /open/flow/** 固定流程接口是否强制签名认证
-    flow-auth-enabled: false
+    flow-auth-enabled: true
     # 接口 auth_type 为空时的默认策略：none / sign
-    default-auth-type: none
+    default-auth-type: sign
     # 可信代理 IP/CIDR，只有来自这些地址的请求才读取 X-Forwarded-For 等代理 Header
     # 默认包含本地回环和常见内网段，生产环境请根据实际网关/Nginx 网段调整
     trusted-proxies:
