@@ -65,7 +65,7 @@ public class CaptchaTrackBehaviorChecker {
     public String validate(ImageCaptchaTrack data) {
         List<ImageCaptchaTrack.Track> tracks = data.getTrackList();
         if (tracks == null || tracks.size() < MIN_TRACK_POINTS) {
-            return "滑动轨迹数据不足";
+            return "滑动轨迹数据不足[轨迹点数=" + (tracks == null ? 0 : tracks.size()) + "]";
         }
         if (tracks.size() > MAX_TRACK_POINTS) {
             return "滑动轨迹数据异常";
@@ -85,7 +85,7 @@ public class CaptchaTrackBehaviorChecker {
         // 2. 总耗时
         long duration = (long) (tracks.get(tracks.size() - 1).getT() - tracks.get(0).getT());
         if (duration < MIN_DURATION_MS || duration > MAX_DURATION_MS) {
-            return "滑动耗时异常";
+            return "滑动耗时异常[耗时=" + duration + "ms]";
         }
 
         // 3. startTime/stopTime 与轨迹耗时一致性
@@ -121,8 +121,9 @@ public class CaptchaTrackBehaviorChecker {
                 backwardCount++;
             }
         }
-        if ((double) backwardCount / (tracks.size() - 1) > MAX_BACKWARD_RATIO) {
-            return "滑动轨迹行为异常";
+        double backwardRatio = (double) backwardCount / (tracks.size() - 1);
+        if (backwardRatio > MAX_BACKWARD_RATIO) {
+            return String.format("滑动轨迹行为异常[回退比例=%.2f]", backwardRatio);
         }
 
         // 6. 纵向抖动：真人手部必有 y 方向抖动，但抖动幅度有限（y 为页面绝对坐标，只比较振幅）
@@ -132,10 +133,10 @@ public class CaptchaTrackBehaviorChecker {
             maxY = Math.max(maxY, p.getY());
         }
         if (maxY - minY <= 0) {
-            return "滑动轨迹行为异常";
+            return "滑动轨迹行为异常[纵向无抖动]";
         }
         if (maxY - minY > MAX_ABS_Y) {
-            return "滑动轨迹数据异常";
+            return String.format("滑动轨迹数据异常[纵向振幅=%.1f]", maxY - minY);
         }
 
         // 7. 横向有效位移：至少经过若干个不同的 x 位置
@@ -144,7 +145,7 @@ public class CaptchaTrackBehaviorChecker {
             distinctX.add(Math.round(p.getX()));
         }
         if (distinctX.size() < 5) {
-            return "滑动轨迹数据不足";
+            return "滑动轨迹数据不足[横向采样点=" + distinctX.size() + "]";
         }
 
         // 8. 速度离散程度：匀速直线轨迹判定
@@ -163,11 +164,11 @@ public class CaptchaTrackBehaviorChecker {
             validSegments++;
         }
         if (validSegments < MIN_TRACK_POINTS / 2) {
-            return "滑动轨迹时间戳异常";
+            return "滑动轨迹时间戳异常[有效速度段=" + validSegments + "]";
         }
         double mean = sum / validSegments;
         if (mean <= 0) {
-            return "滑动轨迹行为异常";
+            return "滑动轨迹行为异常[平均速度非正]";
         }
         double varianceSum = 0;
         for (double speed : speeds) {
@@ -178,7 +179,7 @@ public class CaptchaTrackBehaviorChecker {
         }
         double cv = Math.sqrt(varianceSum / validSegments) / mean;
         if (cv < MIN_SPEED_CV) {
-            return "滑动轨迹行为异常";
+            return String.format("滑动轨迹行为异常[速度离散度cv=%.3f]", cv);
         }
 
         return null;

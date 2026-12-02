@@ -72,7 +72,7 @@ public class CaptchaController {
         // 轨迹行为校验：拦截匀速直线等程序化轨迹
         String behaviorFailReason = trackBehaviorChecker.validate(request.getData());
         if (behaviorFailReason != null) {
-            log.debug("验证码轨迹行为校验不通过: {}", behaviorFailReason);
+            log.info("验证码轨迹行为校验不通过: {}", behaviorFailReason);
             return R.fail("验证失败，请重试");
         }
 
