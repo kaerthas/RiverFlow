@@ -148,7 +148,7 @@
             <span class="rf-mono">{{ row.statusCode || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="costTime" label="耗时" width="100" align="center">
+        <el-table-column prop="costTime" label="耗时" width="110" align="center">
           <template #default="{ row }">
             <span class="rf-mono">{{ row.costTime != null ? row.costTime + ' ms' : '-' }}</span>
           </template>
@@ -689,6 +689,13 @@ onUnmounted(() => {
     font-size: 13px;
     color: var(--rf-text-main);
     padding: 10px 0;
+  }
+
+  // 标签类单元格关闭省略号，避免换行空格节点被截断渲染成 ".."
+  .el-table__cell .cell:has(> .method-tag),
+  .el-table__cell .cell:has(> .type-tag),
+  .el-table__cell .cell:has(> .id-badge) {
+    text-overflow: clip !important;
   }
 }
 

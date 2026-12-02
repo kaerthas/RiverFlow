@@ -423,6 +423,9 @@ body {
   .el-table__cell .cell {
     white-space: nowrap !important;
     word-break: keep-all !important;
+    // td 已有 16px 横向 padding，清除 .cell 默认的 0 12px，避免双重内边距吃掉内容宽度
+    padding-left: 0;
+    padding-right: 0;
   }
 
   // 胶囊标签列（状态/触发方式等）关闭省略号：
@@ -430,6 +433,8 @@ body {
   // 内容超宽时 el-table 的 text-overflow:ellipsis 会把截断的空格渲染成省略号（看着像 ".."）
   .el-table__cell .cell:has(> .rf-status),
   .el-table__cell .cell:has(> .rf-tag),
+  .el-table__cell .cell:has(> .el-tag),
+  .el-table__cell .cell:has(> .el-switch),
   .el-table__cell .cell:has(> .rf-actions) {
     text-overflow: clip !important;
   }

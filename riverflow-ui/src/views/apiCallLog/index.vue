@@ -53,19 +53,19 @@
             <span v-else class="rf-status failed"><span class="dot"></span>失败</span>
           </template>
         </el-table-column>
-        <el-table-column label="接口编码" width="180">
+        <el-table-column label="接口编码" width="240">
           <template #default="{ row }">
             <span class="rf-code">{{ row.apiCode }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="来源" width="100" align="center">
+        <el-table-column label="来源" width="110" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="row.source === 'flow' ? 'warning' : 'info'" effect="plain">
               {{ row.source === 'flow' ? '流程节点' : '开放接口' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="请求方式" width="100" align="center">
+        <el-table-column label="请求方式" width="110" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="methodTagType(row.requestMethod)" effect="plain">{{ row.requestMethod }}</el-tag>
           </template>
@@ -82,7 +82,7 @@
             <span class="rf-mono">{{ row.statusCode ?? '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="耗时" width="100" align="center">
+        <el-table-column label="耗时" width="110" align="center">
           <template #default="{ row }">
             <span class="rf-mono">{{ row.costTime != null ? row.costTime + ' ms' : '-' }}</span>
           </template>

@@ -78,7 +78,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="authType" label="认证方式" width="120" align="center">
+          <el-table-column prop="authType" label="认证方式" width="130" align="center">
             <template #default="{ row }">
               <el-tag :type="row.authType === 'none' ? 'info' : 'warning'" size="small">
                 {{ { none: '无', basic: 'Basic', token: 'Token', sign: 'AK/SK', oauth2: 'OAuth2' }[row.authType] || row.authType }}
@@ -97,7 +97,7 @@
               <span v-else class="rf-text-muted">-</span>
             </template>
           </el-table-column>
-          <el-table-column label="流程触发" width="90" align="center">
+          <el-table-column label="流程触发" width="100" align="center">
             <template #default="{ row }">
               <el-tag v-if="row.triggerEnabled === 1" type="success" size="small">已启用</el-tag>
               <el-tag v-else type="info" size="small">未启用</el-tag>
