@@ -222,7 +222,7 @@ public class OpenApiController {
      * @param params flowCode-流程编码（必填）, businessKey-业务主键（可选）,
      *               variables-初始上下文变量（可选）, timeoutMs-超时毫秒（可选，默认30000）
      */
-      @PostMapping("/flow/executeSync")
+      @PostMapping(value = "/flow/executeSync", consumes = "application/json")
     public R<Map<String, Object>> executeSync(@RequestBody(required = false) Map<String, Object> params) {
         if (params == null) {
             params = new HashMap<>();
@@ -250,12 +250,25 @@ public class OpenApiController {
     }
 
     /**
+     * 同步执行流程（表单格式）
+     * 对方以 application/x-www-form-urlencoded 提交：
+     *   flowCode=xxx&businessKey=yyy&xmlStr=<?xml ... ?>
+     */
+    @PostMapping(value = "/flow/executeSync", consumes = "application/x-www-form-urlencoded")
+    public R<Map<String, Object>> executeSyncForm(HttpServletRequest request) {
+        Map<String, Object> flat = paramMapToFlat(request);
+        log.info("[DEBUG] executeSyncForm 收到表单参数: keys={}, xmlStr长度={}", flat.keySet(),
+                flat.get("xmlStr") == null ? -1 : String.valueOf(flat.get("xmlStr")).length());
+        return executeSync(flat);
+    }
+
+    /**
      * 同步执行流程（自定义 body 格式）
      * flowCode 通过 URL 路径传递，body 完全由业务方自定义
      * 例如：POST /open/flow/executeSync/FLOW_XXX
      * body: { "applicant": {...}, "baseInfo": {...} }
      */
-    @PostMapping("/flow/executeSync/{flowCode}")
+    @PostMapping(value = "/flow/executeSync/{flowCode}", consumes = "application/json")
     public R<Map<String, Object>> executeSyncCustom(
             @PathVariable String flowCode,
             @RequestBody(required = false) Map<String, Object> params) {
@@ -274,7 +287,43 @@ public class OpenApiController {
             }
         });
 
+        log.info("[DEBUG] executeSyncCustom (JSON) flowCode={}, variables.keys={}, xmlStr长度={}", flowCode,
+                variables.keySet(),
+                variables.get("xmlStr") == null ? -1 : String.valueOf(variables.get("xmlStr")).length());
+
         return doExecuteSync(flowCode, businessKey, variables, timeoutObj);
+    }
+
+    /**
+     * 同步执行流程（自定义表单格式）
+     * 对方以 application/x-www-form-urlencoded 提交：
+     *   /open/flow/executeSync/FLOW_XXX?businessKey=yyy&xmlStr=<?xml ... ?>
+     */
+    @PostMapping(value = "/flow/executeSync/{flowCode}", consumes = "application/x-www-form-urlencoded")
+    public R<Map<String, Object>> executeSyncCustomForm(
+            @PathVariable String flowCode,
+            HttpServletRequest request) {
+        Map<String, Object> flat = paramMapToFlat(request);
+        log.info("[DEBUG] executeSyncCustomForm (FORM) flowCode={}, 原始Content-Type={}, flat.keys={}, xmlStr长度={}",
+                flowCode, request.getContentType(), flat.keySet(),
+                flat.get("xmlStr") == null ? -1 : String.valueOf(flat.get("xmlStr")).length());
+        return executeSyncCustom(flowCode, flat);
+    }
+
+    /**
+     * 把 HttpServletRequest 的 parameterMap 扁平化（多值用逗号拼接）
+     */
+    private Map<String, Object> paramMapToFlat(HttpServletRequest request) {
+        Map<String, Object> flat = new HashMap<>();
+        Map<String, String[]> params = request.getParameterMap();
+        if (params != null) {
+            params.forEach((k, v) -> {
+                if (v != null && v.length > 0) {
+                    flat.put(k, v.length == 1 ? v[0] : String.join(",", v));
+                }
+            });
+        }
+        return flat;
     }
 
     /**
