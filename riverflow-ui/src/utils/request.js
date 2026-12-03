@@ -18,6 +18,17 @@ service.interceptors.request.use(
     if (userStore.token) {
       config.headers['Authorization'] = 'Bearer ' + userStore.token
     }
+    // form-urlencoded 自动把 data 对象转成 URLSearchParams
+    const ct = config.headers['Content-Type'] || config.headers['content-type']
+    if (ct && String(ct).toLowerCase().includes('x-www-form-urlencoded') && config.data && typeof config.data === 'object') {
+      const usp = new URLSearchParams()
+      Object.entries(config.data).forEach(([k, v]) => {
+        if (v !== undefined && v !== null) {
+          usp.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+        }
+      })
+      config.data = usp.toString()
+    }
     return config
   },
   (error) => {
