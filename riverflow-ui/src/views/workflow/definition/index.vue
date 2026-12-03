@@ -470,13 +470,59 @@
           <el-input-number v-model="syncDebugForm.timeoutMs" :min="1000" :max="120000" :step="1000" style="width: 160px" />
           <span style="margin-left: 8px; color: var(--rf-text-muted); font-size: 12px">默认 30000ms，最大 120000ms</span>
         </el-form-item>
-        <el-form-item label="上下文变量">
+        <el-form-item label="请求格式">
+          <el-radio-group v-model="syncDebugForm.contentType">
+            <el-radio value="application/json">application/json</el-radio>
+            <el-radio value="application/x-www-form-urlencoded">application/x-www-form-urlencoded</el-radio>
+          </el-radio-group>
+        </el-form-item>
+
+        <!-- JSON 模式：大文本框 -->
+        <el-form-item v-if="syncDebugForm.contentType === 'application/json'" label="上下文变量">
           <el-input
             v-model="syncDebugForm.variablesJson"
             type="textarea"
             :rows="6"
-            placeholder="请输入 JSON 格式的上下文变量，例如：&#10;{&#10;  &quot;idCard&quot;: &quot;310101199001011234&quot;,&#10;  &quot;type&quot;: &quot;personal&quot;&#10;}"
+            placeholder="请输入 JSON 对象，例如：&#10;{&#10;  &quot;xmlStr&quot;: &quot;<?xml version=\&quot;1.0\&quot;?>...&quot;&#10;}"
           />
+        </el-form-item>
+
+        <!-- 表单模式：键值对列表 -->
+        <el-form-item v-else label="表单参数">
+          <div class="form-params-list">
+            <div
+              v-for="(param, idx) in syncDebugForm.formParams"
+              :key="idx"
+              class="form-param-row"
+              style="display:flex; gap:8px; align-items:center; flex-wrap:nowrap;"
+            >
+              <el-input
+                v-model="param.key"
+                placeholder="参数名，如 xmlStr"
+                style="width:160px; flex-shrink:0;"
+                clearable
+              />
+              <el-input
+                v-model="param.value"
+                placeholder="参数值"
+                style="flex:1; min-width:0;"
+              />
+              <el-tooltip content="删除" placement="top">
+                <el-button
+                  link
+                  type="danger"
+                  size="small"
+                  style="flex-shrink:0;"
+                  @click="removeFormParam(idx)"
+                >
+                  <el-icon><Delete /></el-icon>
+                </el-button>
+              </el-tooltip>
+            </div>
+            <el-button link type="primary" :icon="Plus" size="small" @click="addFormParam">
+              添加参数
+            </el-button>
+          </div>
         </el-form-item>
       </el-form>
 
@@ -725,9 +771,70 @@ async function handleDeleteApp(app) {
 const syncDebugVisible = ref(false)
 const syncDebugLoading = ref(false)
 const syncDebugFormRef = ref(null)
-const syncDebugForm = reactive({ flowCode: '', flowName: '', businessKey: '', timeoutMs: 30000, variablesJson: '' })
+const syncDebugForm = reactive({
+  flowCode: '',
+  flowName: '',
+  businessKey: '',
+  timeoutMs: 30000,
+  contentType: 'application/json',
+  // JSON 模式：用大文本框
+  variablesJson: '',
+  // 表单模式：键值对列表，每项 { key, value }
+  formParams: [{ key: '', value: '' }]
+})
 const syncDebugResult = ref(null)
 const syncDebugSuccess = ref(false)
+
+// ============ 预览：根据 contentType 切换输入方式和预览 ============
+// 把表单键值对数组转成对象（过滤空 key）
+const formParamsToObj = () => {
+  const obj = {}
+  syncDebugForm.formParams.forEach(p => {
+    if (p.key && p.key.trim()) {
+      obj[p.key.trim()] = p.value ?? ''
+    }
+  })
+  return obj
+}
+
+const syncDebugPreview = computed(() => {
+  let obj = {}
+  let parseError = null
+
+  if (syncDebugForm.contentType === 'application/json') {
+    try {
+      obj = JSON.parse(syncDebugForm.variablesJson || '{}')
+    } catch (e) {
+      parseError = 'JSON 解析错误: ' + e.message
+    }
+  } else {
+    obj = formParamsToObj()
+  }
+
+  if (syncDebugForm.contentType === 'application/json') {
+    return parseError
+      ? { error: parseError }
+      : { mime: 'application/json', body: JSON.stringify(obj, null, 2) }
+  } else {
+    const params = new URLSearchParams()
+    Object.entries(obj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) {
+        params.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+      }
+    })
+    return { mime: 'application/x-www-form-urlencoded', body: params.toString() }
+  }
+})
+
+function addFormParam() {
+  syncDebugForm.formParams.push({ key: '', value: '' })
+}
+function removeFormParam(idx) {
+  syncDebugForm.formParams.splice(idx, 1)
+  if (syncDebugForm.formParams.length === 0) {
+    syncDebugForm.formParams.push({ key: '', value: '' })
+  }
+}
 
 // 历史版本
 const versionVisible = ref(false)
@@ -1226,9 +1333,18 @@ async function handleDelete(row) {
 function handleSyncDebug(row) {
   // 如果流程定义了默认入参，格式化后带入调试窗口
   let defaultVars = ''
+  let defaultFormParams = [{ key: '', value: '' }]
   if (row.inputParams) {
     try {
-      defaultVars = JSON.stringify(JSON.parse(row.inputParams), null, 2)
+      const parsed = JSON.parse(row.inputParams)
+      defaultVars = JSON.stringify(parsed, null, 2)
+      // 同时准备表单模式的初始值（简单的字符串键值对）
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const entries = Object.entries(parsed)
+        defaultFormParams = entries.length > 0
+          ? entries.map(([k, v]) => ({ key: k, value: typeof v === 'string' ? v : JSON.stringify(v) }))
+          : [{ key: '', value: '' }]
+      }
     } catch (e) {
       defaultVars = row.inputParams
     }
@@ -1238,7 +1354,9 @@ function handleSyncDebug(row) {
     flowName: row.flowName,
     businessKey: '',
     timeoutMs: 30000,
-    variablesJson: defaultVars
+    variablesJson: defaultVars,
+    formParams: defaultFormParams,
+    contentType: 'application/json'
   })
   syncDebugResult.value = null
   syncDebugSuccess.value = false
@@ -1246,16 +1364,26 @@ function handleSyncDebug(row) {
 }
 
 async function confirmSyncDebug() {
-  let variables = null
-  if (syncDebugForm.variablesJson && syncDebugForm.variablesJson.trim()) {
-    try {
-      variables = JSON.parse(syncDebugForm.variablesJson.trim())
-      if (typeof variables !== 'object' || variables === null || Array.isArray(variables)) {
-        ElMessage.warning('上下文变量必须是 JSON 对象')
+  let variables = {}
+
+  if (syncDebugForm.contentType === 'application/json') {
+    if (syncDebugForm.variablesJson && syncDebugForm.variablesJson.trim()) {
+      try {
+        variables = JSON.parse(syncDebugForm.variablesJson.trim())
+        if (typeof variables !== 'object' || variables === null || Array.isArray(variables)) {
+          ElMessage.warning('上下文变量必须是 JSON 对象')
+          return
+        }
+      } catch (e) {
+        ElMessage.warning('上下文变量 JSON 格式错误: ' + e.message)
         return
       }
-    } catch (e) {
-      ElMessage.warning('上下文变量 JSON 格式错误: ' + e.message)
+    }
+  } else {
+    // 表单模式：从键值对列表组装
+    variables = formParamsToObj()
+    if (Object.keys(variables).length === 0) {
+      ElMessage.warning('请至少填写一个表单参数')
       return
     }
   }
@@ -1266,9 +1394,9 @@ async function confirmSyncDebug() {
     const res = await executeSyncFlow({
       flowCode: syncDebugForm.flowCode,
       businessKey: syncDebugForm.businessKey || undefined,
-      variables: variables || undefined,
+      ...variables,   // 注意：表单模式下直接把参数平铺进 body，不用包 variables
       timeoutMs: syncDebugForm.timeoutMs
-    })
+    }, syncDebugForm.contentType)
     syncDebugResult.value = res
     syncDebugSuccess.value = true
     ElMessage.success('同步执行成功')
@@ -1600,6 +1728,26 @@ onMounted(() => {
     color: var(--rf-text-secondary);
     background: #ffffff;
     font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  }
+
+  .form-params-list {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .form-param-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .form-param-key {
+    width: 180px;
+    flex-shrink: 0;
+  }
+  .form-param-value {
+    flex: 1;
+    min-width: 0;
   }
 }
 </style>
