@@ -1,9 +1,11 @@
 package com.riverflow.admin.service;
 
+import cloud.tianai.captcha.validator.common.constant.TrackTypeConstant;
 import cloud.tianai.captcha.validator.common.model.dto.ImageCaptchaTrack;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -16,7 +18,11 @@ import java.util.Set;
  * 本类在校验缺口位置之前，先对轨迹做行为特征分析，拦截明显的程序化轨迹。
  * <p>
  * 校验维度：轨迹点数、耗时、时间戳单调性、声明时长一致性、
- * 回退比例、速度离散程度（匀速直线轨迹判定）、纵向抖动。
+ * 回退比例、速度离散程度（匀速直线轨迹判定）、纵向抖动、完全等间隔时间戳。
+ * <p>
+ * 文字点选（WORD_IMAGE_CLICK）的轨迹为点击点序列，结构与滑动轨迹不同，
+ * 由 {@link #validateClick(ImageCaptchaTrack)} 单独校验：
+ * 点击点数、点击间隔下限（真人识字+移动鼠标不可能瞬间完成）、完全等间隔时间戳。
  * <p>
  * 注意：tac SDK 上报的 x/y 为 pageX/pageY 页面绝对坐标，t 为相对毫秒，
  * 因此坐标类校验一律基于位移/振幅（差值），不校验绝对值；
@@ -27,7 +33,7 @@ import java.util.Set;
 public class CaptchaTrackBehaviorChecker {
 
     /** 最少轨迹点数（真人滑动通常 30 点以上，SDK 低帧率也不低于 15） */
-    private static final int MIN_TRACK_POINTS = 10;
+    private static final int MIN_TRACK_POINTS = 15;
 
     /** 最多轨迹点数（防恶意大包） */
     private static final int MAX_TRACK_POINTS = 500;
@@ -55,6 +61,12 @@ public class CaptchaTrackBehaviorChecker {
 
     /** 声明时长（stopTime-startTime）允许比轨迹实际耗时短的容差 */
     private static final long TIME_DURATION_TOLERANCE_MS = 2_000;
+
+    /** 点选验证码：相邻两次点击的最小间隔（毫秒），真人识字并移动鼠标点击不可能更快 */
+    private static final long MIN_CLICK_INTERVAL_MS = 150;
+
+    /** 点选验证码：最大点击点数（提示字数有限，防恶意大包） */
+    private static final int MAX_CLICK_POINTS = 10;
 
     /**
      * 校验轨迹行为特征
@@ -180,6 +192,96 @@ public class CaptchaTrackBehaviorChecker {
         double cv = Math.sqrt(varianceSum / validSegments) / mean;
         if (cv < MIN_SPEED_CV) {
             return String.format("滑动轨迹行为异常[速度离散度cv=%.3f]", cv);
+        }
+
+        // 9. 完全等间隔时间戳判定：脚本生成轨迹的时间间隔往往是固定常量，
+        // 真人鼠标事件间隔受事件循环调度影响必然存在波动
+        if (validSegments >= MIN_TRACK_POINTS / 2) {
+            Long firstDt = null;
+            boolean allSame = true;
+            for (int i = 1; i < tracks.size(); i++) {
+                long dt = (long) (tracks.get(i).getT() - tracks.get(i - 1).getT());
+                if (dt <= 0) {
+                    continue;
+                }
+                if (firstDt == null) {
+                    firstDt = dt;
+                } else if (dt != firstDt) {
+                    allSame = false;
+                    break;
+                }
+            }
+            if (allSame && firstDt != null) {
+                return "滑动轨迹行为异常";
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 校验文字点选轨迹的行为特征
+     * <p>
+     * 点选轨迹是点击点序列（tianai 自带校验负责比对点击坐标与文字位置），
+     * 这里只拦截明显的程序化点击：瞬间连点、完全等间隔。
+     *
+     * @param data 前端提交的轨迹数据
+     * @return 校验不通过的原因；通过返回 null
+     */
+    public String validateClick(ImageCaptchaTrack data) {
+        List<ImageCaptchaTrack.Track> trackList = data.getTrackList();
+        // 注意：TAC SDK 点选会把每次 mousemove 也以 type=move 写入 trackList，
+        // 真人操作轨迹总量可达数百点，这里只对总包大小兜底（防恶意大包），点击数在过滤后单独校验
+        if (trackList == null || trackList.isEmpty() || trackList.size() > MAX_TRACK_POINTS) {
+            return "点选轨迹数据异常";
+        }
+
+        // 只取点击点（与 tianai 自带校验一致过滤 type=CLICK；无 type 的点兼容视为点击）
+        List<ImageCaptchaTrack.Track> tracks = new ArrayList<>();
+        for (ImageCaptchaTrack.Track p : trackList) {
+            if (p.getType() == null || TrackTypeConstant.CLICK.equalsIgnoreCase(p.getType())) {
+                tracks.add(p);
+            }
+        }
+        if (tracks.isEmpty() || tracks.size() > MAX_CLICK_POINTS) {
+            return "点选轨迹数据异常";
+        }
+
+        // 1. 基础数据完整性、时间戳单调性
+        for (int i = 0; i < tracks.size(); i++) {
+            ImageCaptchaTrack.Track p = tracks.get(i);
+            if (p.getX() == null || p.getY() == null || p.getT() == null) {
+                return "点选轨迹数据异常";
+            }
+            if (i > 0 && p.getT() < tracks.get(i - 1).getT()) {
+                return "点选轨迹时间戳异常";
+            }
+        }
+
+        // 2. 相邻点击间隔下限：真人需要识别文字、移动鼠标，不可能瞬间连点
+        for (int i = 1; i < tracks.size(); i++) {
+            long interval = (long) (tracks.get(i).getT() - tracks.get(i - 1).getT());
+            if (interval < MIN_CLICK_INTERVAL_MS) {
+                return "点选轨迹行为异常";
+            }
+        }
+
+        // 3. 完全等间隔点击：脚本常量间隔特征（至少需要 2 个间隔样本才能判定）
+        if (tracks.size() > 2) {
+            Long firstInterval = null;
+            boolean allSame = true;
+            for (int i = 1; i < tracks.size(); i++) {
+                long interval = (long) (tracks.get(i).getT() - tracks.get(i - 1).getT());
+                if (firstInterval == null) {
+                    firstInterval = interval;
+                } else if (interval != firstInterval) {
+                    allSame = false;
+                    break;
+                }
+            }
+            if (allSame && firstInterval != null) {
+                return "点选轨迹行为异常";
+            }
         }
 
         return null;

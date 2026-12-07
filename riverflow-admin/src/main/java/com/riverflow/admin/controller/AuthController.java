@@ -3,6 +3,7 @@ package com.riverflow.admin.controller;
 import cloud.tianai.captcha.application.ImageCaptchaApplication;
 import cloud.tianai.captcha.spring.plugins.secondary.SecondaryVerificationApplication;
 import com.riverflow.admin.infra.security.JwtUtil;
+import com.riverflow.admin.service.CaptchaTokenBindingService;
 import com.riverflow.admin.service.IpRateLimitService;
 import com.riverflow.admin.service.LoginLockService;
 import com.riverflow.admin.service.SysUserService;
@@ -44,6 +45,9 @@ public class AuthController {
 
     @Autowired
     private IpRateLimitService ipRateLimitService;
+
+    @Autowired
+    private CaptchaTokenBindingService captchaTokenBindingService;
 
     /**
      * 初始化默认管理员账户（仅开发测试用）
@@ -101,6 +105,12 @@ public class AuthController {
             log.warn("验证码二次验证异常: {}", e.getMessage());
         }
         if (!captchaValid) {
+            return R.fail("验证码已失效，请重新验证");
+        }
+
+        // 校验 token 绑定关系（签发方 IP/UA 必须与登录请求一致）并一次性消费
+        if (!captchaTokenBindingService.verifyAndConsume(captchaToken, httpRequest)) {
+            log.warn("用户 [{}] 登录验证码 token 绑定校验不通过", username);
             return R.fail("验证码已失效，请重新验证");
         }
 

@@ -118,6 +118,15 @@ captcha:
     generate-ip-max-per-minute: 10
     # 单 IP 每分钟校验验证码次数上限
     check-ip-max-per-minute: 30
+  # 滑块匹配容差（缺口位置百分比，相对于背景图宽度）
+  # 库默认 0.02（600px 背景约 ±12px）偏宽松，收紧到 0.006 约 ±3.6px
+  slider-tolerant: 0.006
+  # 文字点选匹配容差（点击位置百分比，相对于背景图宽度），需覆盖一个文字块的范围
+  click-tolerant: 0.03
+  # 二次验证 token 绑定：校验通过后 token 绑定发起方 IP/UA，登录时必须一致且一次性消费
+  # 内网多出口导致验证码与登录请求 IP 不一致时可设为 false
+  token-bind:
+    enabled: true
   # 本地缓存（提升并发）
   # 注意：开启缓存需要每种验证码类型都有足够资源，否则启动会报错
   local-cache-enabled: false

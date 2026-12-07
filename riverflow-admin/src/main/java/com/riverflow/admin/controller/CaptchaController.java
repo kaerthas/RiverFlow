@@ -5,6 +5,7 @@ import cloud.tianai.captcha.application.vo.ImageCaptchaVO;
 import cloud.tianai.captcha.common.constant.CaptchaTypeConstant;
 import cloud.tianai.captcha.common.response.ApiResponse;
 import cloud.tianai.captcha.validator.common.model.dto.ImageCaptchaTrack;
+import com.riverflow.admin.service.CaptchaTokenBindingService;
 import com.riverflow.admin.service.CaptchaTrackBehaviorChecker;
 import com.riverflow.admin.service.IpRateLimitService;
 import com.riverflow.common.result.R;
@@ -37,6 +38,9 @@ public class CaptchaController {
     @Autowired
     private IpRateLimitService ipRateLimitService;
 
+    @Autowired
+    private CaptchaTokenBindingService captchaTokenBindingService;
+
     /**
      * 生成验证码
      * <p>
@@ -47,7 +51,7 @@ public class CaptchaController {
         if (!ipRateLimitService.allowCaptchaGenerate(httpRequest)) {
             return R.fail("操作过于频繁，请稍后再试");
         }
-        ApiResponse<ImageCaptchaVO> response = imageCaptchaApplication.generateCaptcha(CaptchaTypeConstant.SLIDER);
+        ApiResponse<ImageCaptchaVO> response = imageCaptchaApplication.generateCaptcha(CaptchaTypeConstant.WORD_IMAGE_CLICK);
         if (!response.isSuccess()) {
             log.warn("生成验证码失败: {}", response.getMsg());
             return R.fail(response.getCode(), response.getMsg());
@@ -69,8 +73,13 @@ public class CaptchaController {
             return R.fail("验证码参数不能为空");
         }
 
-        // 轨迹行为校验：拦截匀速直线等程序化轨迹
-        String behaviorFailReason = trackBehaviorChecker.validate(request.getData());
+        // 轨迹行为校验：拦截程序化轨迹；滑块与点选的轨迹结构不同，按验证码类型分发
+        String behaviorFailReason;
+        if (request.getId().startsWith(CaptchaTypeConstant.WORD_IMAGE_CLICK + "_")) {
+            behaviorFailReason = trackBehaviorChecker.validateClick(request.getData());
+        } else {
+            behaviorFailReason = trackBehaviorChecker.validate(request.getData());
+        }
         if (behaviorFailReason != null) {
             log.info("验证码轨迹行为校验不通过: {}", behaviorFailReason);
             return R.fail("验证失败，请重试");
@@ -80,6 +89,11 @@ public class CaptchaController {
         if (!response.isSuccess()) {
             log.debug("验证码校验失败: {}", response.getMsg());
             return R.fail(response.getCode(), response.getMsg());
+        }
+
+        // 将二次验证 token 与当前 IP/UA 绑定，登录时校验绑定关系并一次性消费
+        if (!captchaTokenBindingService.bind(request.getId(), httpRequest)) {
+            return R.fail("验证失败，请重试");
         }
 
         // 二次验证 token，前端拿到后需随登录请求回传
