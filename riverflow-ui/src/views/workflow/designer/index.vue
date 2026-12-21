@@ -175,7 +175,19 @@
                   </el-radio-group>
                 </el-form-item>
                 <el-form-item label="SQL语句">
-                  <el-input v-model="selectedNode.properties.sql" type="textarea" :rows="4" placeholder="支持SpEl占位符，如 SELECT * FROM table WHERE id = #{_businessKey}" @change="updateNodeProperties" />
+                  <MonacoEditor
+                    v-model="selectedNode.properties.sql"
+                    language="sql"
+                    theme="vs"
+                    height="140px"
+                    @change="updateNodeProperties"
+                  />
+                  <div class="sql-editor-tip">支持占位符，如 SELECT * FROM table WHERE id = #{_businessKey}</div>
+                  <div style="margin-top: 8px; text-align: right;">
+                    <el-button type="primary" size="small" @click="openSqlEditor">
+                      <el-icon><Edit /></el-icon> 编辑SQL
+                    </el-button>
+                  </div>
                 </el-form-item>
                 <el-form-item>
                   <el-button type="primary" size="small" :loading="parsingColumns" @click="parseSqlColumns">
@@ -727,6 +739,20 @@
         <el-button type="primary" @click="saveScriptContent">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- SQL 编辑弹窗 -->
+    <el-dialog v-model="sqlEditorVisible" title="编辑 SQL" width="800px" class="script-editor-dialog" destroy-on-close>
+      <MonacoEditor
+        v-model="sqlEditorContent"
+        language="sql"
+        theme="vs"
+        height="480px"
+      />
+      <template #footer>
+        <el-button @click="sqlEditorVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveSqlContent">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -799,6 +825,37 @@ watch(isDirty, (newVal, oldVal) => {
   }
 })
 
+// 节点文本缩略渲染：名称超出节点内容区宽度时截断为 …，悬停 title 显示全文
+// （LogicFlow 默认文本渲染不换行不截断，长名称会溢出节点框）
+function renderTruncatedNodeText(model) {
+  const { x, y, width, text } = model
+  const style = model.getTextStyle()
+  const full = (text && text.value) || ''
+  if (!full) return ''
+  const fontSize = style.fontSize || 13
+  // 中文按 1 字符 ≈ 1 个字号宽度估算，内容区去掉左右边距与左侧竖条
+  const maxChars = Math.max(4, Math.floor((width - 44) / fontSize))
+  const truncated = full.length > maxChars
+  const display = truncated ? full.slice(0, maxChars - 1) + '…' : full
+  const tx = text && text.x !== undefined ? text.x : x
+  const ty = text && text.y !== undefined ? text.y : y
+  const children = []
+  if (truncated) {
+    children.push(h('title', {}, full))
+  }
+  children.push(h('text', {
+    x: tx,
+    y: ty,
+    textAnchor: 'middle',
+    dominantBaseline: 'central',
+    fill: style.color || '#334155',
+    fontSize,
+    fontWeight: style.fontWeight || 600,
+    class: 'lf-node-text'
+  }, display))
+  return h('g', {}, children)
+}
+
 function flattenInputParams(obj, prefix = 'context', level = 0) {
   const items = []
   if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) return items
@@ -817,6 +874,24 @@ function flattenInputParams(obj, prefix = 'context', level = 0) {
       items.push(...flattenInputParams(value, fullPath, level + 1))
     }
   }
+  return items
+}
+
+// 参数表行（parentId 树，已按 sortNo 排序）→ 变量选择器候选项
+// 与原 flattenInputParams 行为一致：仅 object 类型递归子级，array 不展开
+function paramListToVarItems(list, prefix = 'context', level = 0, parentId = '0') {
+  const items = []
+  if (!Array.isArray(list)) return items
+  list.filter(p => String(p.parentId || 0) === String(parentId)).forEach(p => {
+    const key = p.paramKey || ''
+    if (!key) return
+    const fullPath = `${prefix}.${key}`
+    const type = p.dataType || 'string'
+    items.push({ label: p.paramName ? `${key}（${p.paramName}）` : key, value: fullPath, level, type })
+    if (type === 'object') {
+      items.push(...paramListToVarItems(list, fullPath, level + 1, String(p.id)))
+    }
+  })
   return items
 }
 
@@ -962,6 +1037,24 @@ function saveScriptContent() {
   ElMessage.success('脚本内容已保存')
 }
 
+// SQL 编辑器
+const sqlEditorVisible = ref(false)
+const sqlEditorContent = ref('')
+
+function openSqlEditor() {
+  if (!selectedNode.value) return
+  sqlEditorContent.value = selectedNode.value.properties.sql || ''
+  sqlEditorVisible.value = true
+}
+
+function saveSqlContent() {
+  if (!selectedNode.value) return
+  selectedNode.value.properties.sql = sqlEditorContent.value
+  updateNodeProperties()
+  sqlEditorVisible.value = false
+  ElMessage.success('SQL 已保存')
+}
+
 const baseNodeGroups = [
   {
     name: '基础节点',
@@ -1061,6 +1154,9 @@ const loadPluginNodes = async () => {
           }
 
           const NodeView = class extends RectNode {
+            getText() {
+              return renderTruncatedNodeText(this.props.model)
+            }
             getShape() {
               const { model } = this.props
               const { x, y, width, height, properties, isSelected } = model
@@ -1207,16 +1303,20 @@ function initLogicFlow() {
         await loadApiParamsByCode(data.properties.apiCode)
         syncApiInputMappings()
       }
-      // end 节点：自动为流程出参创建默认输入映射
+      // end 节点：仅在从未配置过输入映射时，为流程出参创建默认映射；
+      // 已配置过（包括用户手动删空后的 "[]"）不再自动补回，否则用户永远删不掉映射
       if (data.type === 'end' && filteredFlowOutputParams.value.length > 0) {
-        for (const param of filteredFlowOutputParams.value) {
-          const targetKey = param.value.replace(/^context\./, '')
-          const source = param.value
-          if (!inputMappings.value.some(m => m.target === targetKey)) {
-            inputMappings.value.push({ source, target: targetKey })
+        const neverConfigured = rawInput === undefined || rawInput === null || rawInput === ''
+        if (neverConfigured) {
+          for (const param of filteredFlowOutputParams.value) {
+            const targetKey = param.value.replace(/^context\./, '')
+            const source = param.value
+            if (!inputMappings.value.some(m => m.target === targetKey)) {
+              inputMappings.value.push({ source, target: targetKey })
+            }
           }
+          updateNodeProperties()
         }
-        updateNodeProperties()
       }
       // Script 节点：从 outputMapping 反推字段声明
       scriptOutputFields.value = ''
@@ -1396,6 +1496,9 @@ function registerCustomNodes() {
     }
 
     const NodeView = class extends RectNode {
+      getText() {
+        return renderTruncatedNodeText(this.props.model)
+      }
       getShape() {
         const { model } = this.props
         const { x, y, width, height, properties, isSelected } = model
@@ -2457,10 +2560,23 @@ const availableVariables = computed(() => {
             })
           }
         }
-        // API 节点：尝试展开 response 参数
-        if (node.type === 'api' && node.properties?.apiCode) {
-          // 从当前已加载的 apiCatalogOptions 中找该 API 的 response 参数
-          // 由于异步加载较复杂，这里仅展示主结果变量
+        // API 节点：解析输出映射（返回参数映射 + 自定义输出映射）的目标变量
+        if (node.type === 'api') {
+          let apiOutputMappings = []
+          try {
+            const rawOutputMapping = node.properties?.outputMapping
+            apiOutputMappings = rawOutputMapping
+              ? (typeof rawOutputMapping === 'string' ? JSON.parse(rawOutputMapping) : rawOutputMapping)
+              : []
+          } catch (e) { apiOutputMappings = [] }
+          for (const m of apiOutputMappings) {
+            const target = (m.target || '').trim()
+            if (!target) continue
+            const varName = target.replace(/^context\./, '')
+            if (varName && !items.some(v => v.value === `context.${varName}`)) {
+              items.push({ label: varName, value: `context.${varName}`, level: 0, type: '' })
+            }
+          }
         }
         // 插件节点：从 outputSchema 解析输出字段
         if (isPluginNode(node.type)) {
@@ -2800,7 +2916,11 @@ async function loadFlowData() {
       flowExecutionMode.value = def.executionMode || 'ASYNC'
       version.value = def.version || 1
       isDirty.value = false
-      if (def.inputParams) {
+      // 流程入参/出参真源是参数表（inputParamList/outputParamList）；
+      // 存量未迁移数据回退解析旧格式 inputParams/outputParams JSON
+      if (def.inputParamList && def.inputParamList.length > 0) {
+        flowInputParams.value = paramListToVarItems(def.inputParamList)
+      } else if (def.inputParams) {
         try {
           const obj = JSON.parse(def.inputParams)
           flowInputParams.value = flattenInputParams(obj)
@@ -2810,7 +2930,9 @@ async function loadFlowData() {
       } else {
         flowInputParams.value = []
       }
-      if (def.outputParams) {
+      if (def.outputParamList && def.outputParamList.length > 0) {
+        flowOutputParams.value = paramListToVarItems(def.outputParamList)
+      } else if (def.outputParams) {
         try {
           const obj = JSON.parse(def.outputParams)
           flowOutputParams.value = flattenInputParams(obj)
@@ -3501,6 +3623,13 @@ $text-muted: #94a3b8;
         }
       }
     }
+  }
+
+  .sql-editor-tip {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.5;
   }
 
   .form-tip {

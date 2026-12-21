@@ -447,6 +447,40 @@
             </div>
           </div>
         </el-form-item>
+        <template v-if="editForm.executionMode === 'SYNC'">
+          <el-form-item label="响应脚本">
+            <el-select
+              v-model="editForm.resultScriptId"
+              placeholder="不配置则返回默认 JSON 结构"
+              clearable
+              filterable
+              :loading="scriptOptionsLoading"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="s in scriptOptions"
+                :key="s.id"
+                :label="`${s.scriptName}（${s.scriptCode}）`"
+                :value="s.id"
+              />
+            </el-select>
+            <div class="form-item-tip">
+              配置后同步接口的响应由脚本渲染并直接写出，脚本可返回 XML 字符串、
+              { contentType, body, httpStatus }，或其他业务 Map（整体按 JSON 输出）；
+              可用变量：output、status、desc、time、businessKey、params
+            </div>
+          </el-form-item>
+          <el-form-item v-if="editForm.resultScriptId" label="Content-Type">
+            <el-input
+              v-model="editForm.resultContentType"
+              placeholder="application/xml;charset=UTF-8"
+              maxlength="100"
+            />
+            <div class="form-item-tip">
+              脚本返回纯字符串时使用的响应 Content-Type；脚本返回 contentType 时以脚本为准
+            </div>
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="editVisible = false">取消</el-button>
@@ -602,6 +636,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getFlowDefinitionList,
+  getFlowDefinitionDetail,
   publishFlowDefinition,
   offlineFlowDefinition,
   deleteFlowDefinition,
@@ -617,12 +652,39 @@ import {
   saveFlowApp,
   deleteFlowApp
 } from '@/api/workflow'
+import { getApiScriptList } from '@/api/apiMgr'
 
 const router = useRouter()
 const loading = ref(false)
 const editVisible = ref(false)
 const editLoading = ref(false)
-const editForm = reactive({ id: null, flowCode: '', flowName: '', itemCode: '', appCode: '', executionMode: 'ASYNC', triggerType: 'manual', triggerConfig: '', inputParams: '', outputParams: '' })
+const editForm = reactive({ id: null, flowCode: '', flowName: '', itemCode: '', appCode: '', executionMode: 'ASYNC', triggerType: 'manual', triggerConfig: '', inputParams: '', outputParams: '', resultScriptId: null, resultContentType: '' })
+
+// 响应脚本候选列表（脚本库中启用的脚本）
+const scriptOptions = ref([])
+const scriptOptionsLoading = ref(false)
+
+async function loadScriptOptions() {
+  scriptOptionsLoading.value = true
+  try {
+    const res = await getApiScriptList({ page: 1, size: 200 })
+    scriptOptions.value = (res && res.records) || []
+  } catch (e) {
+    scriptOptions.value = []
+    ElMessage.warning('脚本列表加载失败：' + (e.message || e))
+  } finally {
+    scriptOptionsLoading.value = false
+  }
+  // 已绑定的脚本不在列表中（已删除或加载失败）时，插入占位项避免下拉框只显示一串ID
+  const boundId = editForm.resultScriptId
+  if (boundId && String(boundId) !== '0' && !scriptOptions.value.some(s => String(s.id) === String(boundId))) {
+    scriptOptions.value.unshift({
+      id: boundId,
+      scriptName: `脚本不存在或已删除（ID: ${boundId}）`,
+      scriptCode: ''
+    })
+  }
+}
 
 // cron 表达式预览
 const cronPreviewTimes = ref([])
@@ -649,10 +711,10 @@ function handleTriggerTypeChange() {
   cronPreviewError.value = ''
 }
 
-// 流程入参表格数据（与 editForm.inputParams 双向转换）
+// 流程入参表格数据（存于 wf_api_param 参数表，保存时随 inputParamList 提交）
 const flowParams = ref([])
 
-// 流程出参表格数据（与 editForm.outputParams 双向转换）
+// 流程出参表格数据（存于 wf_api_param 参数表，保存时随 outputParamList 提交）
 const flowOutputParams = ref([])
 
 const searchForm = reactive({ keyword: '', status: '', triggerType: '', executionMode: '', showAllVersions: false })
@@ -873,7 +935,7 @@ async function handleSearch() {
     const res = await getFlowDefinitionList({
       page: pagination.page,
       size: pagination.size,
-      flowName: searchForm.keyword || undefined,
+      keyword: searchForm.keyword || undefined,
       status: searchForm.status !== '' ? searchForm.status : undefined,
       triggerType: searchForm.triggerType || undefined,
       executionMode: searchForm.executionMode || undefined,
@@ -1049,7 +1111,7 @@ async function handleViewVersions(row) {
   }
 }
 
-function handleEdit(row) {
+async function handleEdit(row) {
   Object.assign(editForm, {
     id: row.id,
     flowCode: row.flowCode,
@@ -1061,12 +1123,29 @@ function handleEdit(row) {
     triggerConfig: row.triggerConfig || '',
     version: row.version,
     inputParams: row.inputParams || '',
-    outputParams: row.outputParams || ''
+    outputParams: row.outputParams || '',
+    // 未配置时后端存 0（序列化为字符串 "0"），统一归空避免被当作已绑定脚本
+    resultScriptId: (row.resultScriptId && String(row.resultScriptId) !== '0') ? row.resultScriptId : null,
+    resultContentType: row.resultContentType || ''
   })
   cronPreviewTimes.value = []
   cronPreviewError.value = ''
-  flowParams.value = parseInputParamsToTable(row.inputParams)
-  flowOutputParams.value = parseInputParamsToTable(row.outputParams)
+  // 流程参数存于参数表，拉详情获取；存量未迁移数据回退解析旧格式 inputParams JSON
+  let detail = null
+  try {
+    detail = await getFlowDefinitionDetail(row.id)
+  } catch (e) {
+    detail = null
+  }
+  const inputList = detail && detail.inputParamList
+  flowParams.value = (inputList && inputList.length)
+    ? paramListToTable(inputList)
+    : parseInputParamsToTable(row.inputParams)
+  const outputList = detail && detail.outputParamList
+  flowOutputParams.value = (outputList && outputList.length)
+    ? paramListToTable(outputList)
+    : parseInputParamsToTable(row.outputParams)
+  await loadScriptOptions()
   editVisible.value = true
 }
 
@@ -1148,6 +1227,46 @@ function parseInputParamsToTable(inputParams) {
   } catch (e) {
     return []
   }
+}
+
+// 参数表行（parentId 树，已按 sortNo 排序）→ 表格行（parentIndex 扁平结构，保留行ID供增量更新）
+function paramListToTable(list) {
+  if (!list || !list.length) return []
+  const result = []
+  const appendChildren = (parentId, parentIndex) => {
+    list.filter(p => String(p.parentId || 0) === String(parentId || 0)).forEach(p => {
+      const idx = result.length
+      result.push({
+        id: p.id || null,
+        paramKey: p.paramKey || '',
+        paramName: p.paramName || '',
+        dataType: p.dataType || 'string',
+        defaultValue: p.defaultValue || '',
+        parentIndex
+      })
+      appendChildren(p.id, idx)
+    })
+  }
+  appendChildren(0, undefined)
+  return result
+}
+
+// 表格行 → 参数表行（嵌套关系以 clientId/parentClientId 表达，由后端落库时换成真实ID；
+// 已有行携带 id，后端按 id 增量更新而非删了重插）
+function tableToParamList(rows) {
+  const clientIds = rows.map((p, idx) => (p.id ? 'id_' + p.id : 'new_' + idx))
+  return rows
+    .map((p, idx) => ({
+      id: p.id || null,
+      paramKey: (p.paramKey || '').trim(),
+      paramName: p.paramName || '',
+      dataType: p.dataType || 'string',
+      defaultValue: p.defaultValue || '',
+      sortNo: idx + 1,
+      clientId: clientIds[idx],
+      parentClientId: (p.parentIndex !== undefined && p.parentIndex !== null) ? clientIds[p.parentIndex] : null
+    }))
+    .filter(p => p.paramKey)
 }
 
 function addFlowParam() {
@@ -1304,8 +1423,17 @@ async function confirmEdit() {
       triggerType: editForm.triggerType,
       triggerConfig: editForm.triggerType === 'cron' ? (editForm.triggerConfig || '').trim() : undefined,
       version: editForm.version,
-      inputParams: editForm.inputParams || undefined,
-      outputParams: editForm.outputParams || undefined
+      // 编辑弹窗总是全量提交组装结果：空串/空列表表示用户已清空，不能传 undefined
+      // （undefined 会触发后端"未传字段保留旧值"逻辑，导致删掉的参数保存后又恢复）
+      // inputParams/outputParams 为旧格式 JSON，双写用于运行时兼容回退；
+      // 参数真源是 inputParamList/outputParamList（存 wf_api_param 参数表）
+      inputParams: editForm.inputParams,
+      outputParams: editForm.outputParams,
+      inputParamList: tableToParamList(flowParams.value),
+      outputParamList: tableToParamList(flowOutputParams.value),
+      // 响应脚本：未选择时传 0 表示清除（后端 updateById 忽略 null 字段，0 语义为未配置）
+      resultScriptId: editForm.resultScriptId || 0,
+      resultContentType: editForm.resultScriptId ? (editForm.resultContentType || '') : ''
     })
     ElMessage.success('保存成功')
     editVisible.value = false
@@ -1330,11 +1458,26 @@ async function handleDelete(row) {
   }
 }
 
-function handleSyncDebug(row) {
+async function handleSyncDebug(row) {
   // 如果流程定义了默认入参，格式化后带入调试窗口
+  // 默认入参真源是参数表（详情接口返回），存量未迁移数据回退旧格式 inputParams JSON
   let defaultVars = ''
   let defaultFormParams = [{ key: '', value: '' }]
-  if (row.inputParams) {
+  let detail = null
+  try {
+    detail = await getFlowDefinitionDetail(row.id)
+  } catch (e) {
+    detail = null
+  }
+  const inputList = detail && detail.inputParamList
+  if (inputList && inputList.length) {
+    const parsed = unflattenParams(paramListToTable(inputList))
+    defaultVars = JSON.stringify(parsed, null, 2)
+    const entries = Object.entries(parsed)
+    defaultFormParams = entries.length > 0
+      ? entries.map(([k, v]) => ({ key: k, value: typeof v === 'string' ? v : JSON.stringify(v) }))
+      : [{ key: '', value: '' }]
+  } else if (row.inputParams) {
     try {
       const parsed = JSON.parse(row.inputParams)
       defaultVars = JSON.stringify(parsed, null, 2)
@@ -1680,6 +1823,12 @@ onMounted(() => {
   color: #94a3b8;
   font-size: 12px;
   padding: 16px 0;
+}
+.form-item-tip {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.5;
+  margin-top: 4px;
 }
 .param-key-cell {
   position: relative;
