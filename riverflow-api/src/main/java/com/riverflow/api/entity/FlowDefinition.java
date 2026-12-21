@@ -67,14 +67,32 @@ public class FlowDefinition extends BaseEntity {
     private String executionMode;
 
     /**
-     * 同步流程默认入参(JSON)，启动时自动注入上下文
+     * 同步流程默认入参(JSON)，启动时自动注入上下文。
+     * 旧格式存储字段：流程入参已迁移至 wf_api_param(owner_type=flow, param_type=input)，
+     * 该字段仅作兼容回退，参数表无记录时生效
      */
     private String inputParams;
 
     /**
-     * 同步流程输出参数(JSON)，用于声明流程返回结果结构
+     * 同步流程输出参数(JSON)，用于声明流程返回结果结构。
+     * 旧格式存储字段：流程出参已迁移至 wf_api_param(owner_type=flow, param_type=output)，
+     * 该字段仅作兼容回退
      */
     private String outputParams;
+
+    /**
+     * 流程入参定义列表（存于 wf_api_param，不存本表）
+     * 保存语义：null=不改动，空列表=清空
+     */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private java.util.List<ApiParam> inputParamList;
+
+    /**
+     * 流程出参定义列表（存于 wf_api_param，不存本表）
+     * 保存语义：null=不改动，空列表=清空
+     */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private java.util.List<ApiParam> outputParamList;
 
     /**
      * 流程图JSON（LogicFlow格式）

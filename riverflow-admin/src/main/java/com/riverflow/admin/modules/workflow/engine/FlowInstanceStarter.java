@@ -1,6 +1,7 @@
 package com.riverflow.admin.modules.workflow.engine;
 
 import com.alibaba.fastjson2.JSON;
+import com.riverflow.admin.service.ApiParamService;
 import com.riverflow.admin.service.FlowInstanceService;
 import com.riverflow.admin.service.FlowNodeService;
 import com.riverflow.admin.service.FlowTaskService;
@@ -36,6 +37,8 @@ public class FlowInstanceStarter {
     private FlowInstanceService flowInstanceService;
     @Autowired
     private FlowTaskService flowTaskService;
+    @Autowired
+    private ApiParamService apiParamService;
 
     public FlowInstance start(FlowDefinition def, String businessKey, String itemCode, String triggerType) {
         FlowInstance instance = flowEngine.startInstance(
@@ -59,11 +62,14 @@ public class FlowInstanceStarter {
                 contextMap = new HashMap<>();
             }
             contextMap.put("_triggerType", triggerType);
-            if (def.getInputParams() != null && !def.getInputParams().isEmpty()) {
-                Map<String, Object> defaultVars = JSON.parseObject(def.getInputParams(), Map.class);
-                if (defaultVars != null) {
-                    contextMap.putAll(defaultVars);
-                }
+            // 默认入参优先取参数表（wf_api_param），无记录时回退旧格式 inputParams JSON
+            Map<String, Object> defaultVars = apiParamService.buildFlowDefaultVars(def.getId());
+            if ((defaultVars == null || defaultVars.isEmpty())
+                    && def.getInputParams() != null && !def.getInputParams().isEmpty()) {
+                defaultVars = JSON.parseObject(def.getInputParams(), Map.class);
+            }
+            if (defaultVars != null) {
+                contextMap.putAll(defaultVars);
             }
             instance.setContextJson(JSON.toJSONString(contextMap));
             flowInstanceService.updateById(instance);

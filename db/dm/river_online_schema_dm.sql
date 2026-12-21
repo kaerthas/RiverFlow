@@ -482,6 +482,7 @@ DROP TABLE IF EXISTS RIVERFLOW.wf_api_param;
 CREATE TABLE RIVERFLOW.wf_api_param (
   id BIGINT NOT NULL,
   api_id BIGINT NOT NULL,
+  owner_type VARCHAR(20) DEFAULT 'api' NOT NULL,
   param_type VARCHAR(20) NOT NULL,
   parent_id BIGINT DEFAULT 0,
   param_key VARCHAR(100) NOT NULL,
@@ -499,8 +500,9 @@ CREATE TABLE RIVERFLOW.wf_api_param (
 );
 COMMENT ON TABLE RIVERFLOW.wf_api_param IS '接口参数定义';
 COMMENT ON COLUMN RIVERFLOW.wf_api_param.id IS '主键ID';
-COMMENT ON COLUMN RIVERFLOW.wf_api_param.api_id IS '所属接口ID';
-COMMENT ON COLUMN RIVERFLOW.wf_api_param.param_type IS '参数类型：header/query/body/response';
+COMMENT ON COLUMN RIVERFLOW.wf_api_param.api_id IS '归属ID：owner_type=api 时为接口ID，owner_type=flow 时为流程定义ID';
+COMMENT ON COLUMN RIVERFLOW.wf_api_param.owner_type IS '归属类型：api-接口 flow-流程';
+COMMENT ON COLUMN RIVERFLOW.wf_api_param.param_type IS '参数类型：接口为 header/query/body/response，流程为 input/output';
 COMMENT ON COLUMN RIVERFLOW.wf_api_param.parent_id IS '父参数ID，支持嵌套';
 COMMENT ON COLUMN RIVERFLOW.wf_api_param.param_key IS '参数键';
 COMMENT ON COLUMN RIVERFLOW.wf_api_param.param_name IS '参数名称';
@@ -517,6 +519,8 @@ DROP INDEX IF EXISTS RIVERFLOW.idx_wf_api_param_api_type;
 CREATE INDEX RIVERFLOW.idx_wf_api_param_api_type ON RIVERFLOW.wf_api_param(api_id, param_type);
 DROP INDEX IF EXISTS RIVERFLOW.idx_wf_api_param_parent;
 CREATE INDEX RIVERFLOW.idx_wf_api_param_parent ON RIVERFLOW.wf_api_param(parent_id);
+DROP INDEX IF EXISTS RIVERFLOW.idx_wf_api_param_owner;
+CREATE INDEX RIVERFLOW.idx_wf_api_param_owner ON RIVERFLOW.wf_api_param(owner_type, api_id, param_type);
 
 DROP TABLE IF EXISTS RIVERFLOW.wf_api_script;
 CREATE TABLE RIVERFLOW.wf_api_script (

@@ -244,8 +244,9 @@ INSERT INTO `wf_api_catalog` (`id`, `api_code`, `api_name`, `api_type`, `method`
 DROP TABLE IF EXISTS `wf_api_param`;
 CREATE TABLE `wf_api_param`  (
   `id` bigint(20) NOT NULL COMMENT '主键ID',
-  `api_id` bigint(20) NOT NULL COMMENT '所属接口ID',
-  `param_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数类型：header/query/body/response',
+  `api_id` bigint(20) NOT NULL COMMENT '归属ID：owner_type=api 时为接口ID，owner_type=flow 时为流程定义ID',
+  `owner_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'api' COMMENT '归属类型：api-接口 flow-流程',
+  `param_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数类型：接口为 header/query/body/response，流程为 input/output',
   `parent_id` bigint(20) NULL DEFAULT 0 COMMENT '父参数ID，支持嵌套',
   `param_key` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数键',
   `param_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '参数名称',
@@ -260,7 +261,8 @@ CREATE TABLE `wf_api_param`  (
   `del_flag` tinyint(4) NULL DEFAULT 0 COMMENT '删除标志：0-正常 1-已删除',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_api_type`(`api_id`, `param_type`) USING BTREE,
-  INDEX `idx_parent`(`parent_id`) USING BTREE
+  INDEX `idx_parent`(`parent_id`) USING BTREE,
+  INDEX `idx_owner`(`owner_type`, `api_id`, `param_type`) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '接口参数定义' ROW_FORMAT = Dynamic;
 
 -- ----------------------------
@@ -1449,4 +1451,18 @@ SET @sql := IF(EXISTS(SELECT 1 FROM information_schema.columns
                       WHERE table_schema = DATABASE() AND table_name = 'wf_api_call_log' AND column_name = 'source'),
     'SELECT 1',
     'ALTER TABLE `wf_api_call_log` ADD COLUMN `source` varchar(20) DEFAULT ''openapi'' COMMENT ''日志来源：openapi-开放接口调用，flow-流程API节点调用'' AFTER `api_code`');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- wf_flow_definition.result_script_id（同步流程响应脚本，关联 wf_api_script）
+SET @sql := IF(EXISTS(SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = DATABASE() AND table_name = 'wf_flow_definition' AND column_name = 'result_script_id'),
+    'SELECT 1',
+    'ALTER TABLE `wf_flow_definition` ADD COLUMN `result_script_id` bigint(20) NULL COMMENT ''同步流程响应脚本ID（关联 wf_api_script），配置后响应由脚本渲染并直接写出'' AFTER `output_params`');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- wf_flow_definition.result_content_type（同步流程默认响应Content-Type）
+SET @sql := IF(EXISTS(SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = DATABASE() AND table_name = 'wf_flow_definition' AND column_name = 'result_content_type'),
+    'SELECT 1',
+    'ALTER TABLE `wf_flow_definition` ADD COLUMN `result_content_type` varchar(100) NULL COMMENT ''同步流程默认响应Content-Type，脚本未返回 contentType 时使用'' AFTER `result_script_id`');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

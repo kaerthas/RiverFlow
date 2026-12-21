@@ -19,14 +19,20 @@ public class ApiParam extends BaseEntity {
     private static final long serialVersionUID = 1L;
 
     /**
-     * 所属接口ID
+     * 归属ID：owner_type=api 时为接口ID，owner_type=flow 时为流程定义ID
      */
     @JsonSerialize(using = ToStringSerializer.class)
     @TableField("api_id")
     private Long apiId;
 
     /**
-     * 参数类型：header/query/body/response
+     * 归属类型：api-接口 flow-流程
+     */
+    @TableField("owner_type")
+    private String ownerType;
+
+    /**
+     * 参数类型：接口为 header/query/body/response，流程为 input/output
      */
     @TableField("param_type")
     private String paramType;

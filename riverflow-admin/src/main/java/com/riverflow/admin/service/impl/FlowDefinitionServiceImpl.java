@@ -3,6 +3,7 @@ package com.riverflow.admin.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.riverflow.admin.mapper.FlowDefinitionMapper;
+import com.riverflow.admin.service.ApiParamService;
 import com.riverflow.admin.service.FlowDefinitionService;
 import com.riverflow.admin.service.FlowEdgeService;
 import com.riverflow.admin.service.FlowNodeService;
@@ -23,6 +24,8 @@ public class FlowDefinitionServiceImpl extends ServiceImpl<FlowDefinitionMapper,
     private FlowNodeService flowNodeService;
     @Autowired
     private FlowEdgeService flowEdgeService;
+    @Autowired
+    private ApiParamService apiParamService;
 
     @Override
     public Integer getMaxVersion(String flowCode) {
@@ -106,6 +109,9 @@ public class FlowDefinitionServiceImpl extends ServiceImpl<FlowDefinitionMapper,
             flowEdgeService.saveBatch(edges);
         }
 
+        // 4. 复制流程参数（入参+出参，存 wf_api_param）
+        apiParamService.copyFlowParams(id, target.getId());
+
         return target.getId();
     }
 
@@ -177,6 +183,9 @@ public class FlowDefinitionServiceImpl extends ServiceImpl<FlowDefinitionMapper,
             }
             flowEdgeService.saveBatch(edges);
         }
+
+        // 4. 复制流程参数（入参+出参，存 wf_api_param）
+        apiParamService.copyFlowParams(id, target.getId());
 
         return target.getId();
     }

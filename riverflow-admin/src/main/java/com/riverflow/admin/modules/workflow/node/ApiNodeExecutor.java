@@ -152,6 +152,7 @@ public class ApiNodeExecutor implements NodeExecutor {
             List<ApiParam> responseParams = apiParamService.list(
                     new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ApiParam>()
                             .eq("api_id", apiCatalog.getId())
+                            .eq("owner_type", "api")
                             .eq("param_type", "response")
                             .eq("del_flag", 0)
                             .and(qw -> qw.eq("parent_id", 0).or().isNull("parent_id"))

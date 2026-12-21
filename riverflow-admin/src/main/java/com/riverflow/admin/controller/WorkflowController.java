@@ -63,6 +63,8 @@ public class WorkflowController {
     private com.riverflow.admin.modules.workflow.validate.FlowValidator flowValidator;
     @Autowired
     private DynamicDataSourceService dynamicDataSourceService;
+    @Autowired
+    private ApiParamService apiParamService;
 
     // ==================== 流程定义 ====================
 
@@ -72,6 +74,7 @@ public class WorkflowController {
             @RequestParam(value = "size", defaultValue = "10") Integer size,
             @RequestParam(value = "flowCode", required = false) String flowCode,
             @RequestParam(value = "flowName", required = false) String flowName,
+            @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "status", required = false) Integer status,
             @RequestParam(value = "triggerType", required = false) String triggerType,
             @RequestParam(value = "executionMode", required = false) String executionMode,
@@ -85,6 +88,10 @@ public class WorkflowController {
         qw.eq("del_flag", 0);
         if (flowCode != null && !flowCode.isEmpty()) qw.eq("flow_code", flowCode);
         if (flowName != null && !flowName.isEmpty()) qw.like("flow_name", flowName);
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String kw = keyword.trim();
+            qw.and(w -> w.like("flow_code", kw).or().like("flow_name", kw));
+        }
         if (status != null) qw.eq("status", status);
         if (triggerType != null && !triggerType.isEmpty()) qw.eq("trigger_type", triggerType);
         if (executionMode != null && !executionMode.isEmpty()) qw.eq("execution_mode", executionMode);
@@ -139,10 +146,13 @@ public class WorkflowController {
     public R<FlowDefinition> getDefinition(@PathVariable Long id) {
         FlowDefinition def = flowDefinitionService.getById(id);
         if (def == null) return R.fail("流程定义不存在");
+        def.setInputParamList(apiParamService.getFlowParams(id, ApiParamService.FLOW_PARAM_INPUT));
+        def.setOutputParamList(apiParamService.getFlowParams(id, ApiParamService.FLOW_PARAM_OUTPUT));
         return R.ok(def);
     }
 
     @PostMapping("/definition")
+    @Transactional(rollbackFor = Exception.class)
     public R<String> saveDefinition(@RequestBody FlowDefinition definition) {
         if (definition.getId() != null) {
             FlowDefinition exist = flowDefinitionService.getById(definition.getId());
@@ -199,6 +209,13 @@ public class WorkflowController {
             return R.fail(cronError);
         }
         flowDefinitionService.saveOrUpdate(definition);
+        // 流程入参/出参存 wf_api_param：null=不改动（设计器等入口不传），空列表=清空
+        if (definition.getInputParamList() != null) {
+            apiParamService.saveFlowParams(definition.getId(), ApiParamService.FLOW_PARAM_INPUT, definition.getInputParamList());
+        }
+        if (definition.getOutputParamList() != null) {
+            apiParamService.saveFlowParams(definition.getId(), ApiParamService.FLOW_PARAM_OUTPUT, definition.getOutputParamList());
+        }
         return R.ok(String.valueOf(definition.getId()));
     }
 

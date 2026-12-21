@@ -50,6 +50,7 @@ public class ApiCatalogController {
             @RequestParam(value = "apiCode", required = false) String apiCode,
             @RequestParam(value = "apiName", required = false) String apiName,
             @RequestParam(value = "apiType", required = false) String apiType,
+            @RequestParam(value = "url", required = false) String url,
             @RequestParam(value = "appId", required = false) Long appId) {
         Page<ApiCatalog> pageParam = new Page<>(page, size);
         QueryWrapper<ApiCatalog> qw = new QueryWrapper<>();
@@ -58,6 +59,8 @@ public class ApiCatalogController {
         if (apiCode != null && !apiCode.isEmpty()) qw.like("api_code", apiCode);
         if (apiName != null && !apiName.isEmpty()) qw.like("api_name", apiName);
         if (apiType != null && !apiType.isEmpty()) qw.eq("api_type", apiType);
+        // 按原始请求地址模糊检索，用于从接口地址反查所属应用
+        if (url != null && !url.isEmpty()) qw.like("url", url);
         qw.orderByDesc("create_time");
         return R.ok(apiCatalogService.page(pageParam, qw));
     }
@@ -128,8 +131,9 @@ public class ApiCatalogController {
     @PostMapping("/{id}/params")
     @Transactional(rollbackFor = Exception.class)
     public R<Void> saveParams(@PathVariable Long id, @RequestBody List<ApiParam> params) {
-        // 物理删除该接口下的所有旧参数
-        apiParamMapper.delete(new QueryWrapper<ApiParam>().eq("api_id", id));
+        // 物理删除该接口下的所有旧参数（仅接口参数，不触碰流程参数）：
+        // 本方法为全量覆盖式保存，逻辑删除只会让旧行堆积成垃圾数据
+        apiParamMapper.physicalDeleteByOwner(id, "api");
 
         if (params == null || params.isEmpty()) {
             return R.ok();
@@ -147,6 +151,7 @@ public class ApiCatalogController {
         for (ApiParam p : validParams) {
             p.setId(null);
             p.setApiId(id);
+            p.setOwnerType("api");
             p.setParentId(0L);
             p.setDelFlag(0);
             apiParamService.save(p);
@@ -181,7 +186,7 @@ public class ApiCatalogController {
     @DeleteMapping("/{id}")
     public R<Void> delete(@PathVariable Long id) {
         apiCatalogService.removeById(id);
-        apiParamService.remove(new QueryWrapper<ApiParam>().eq("api_id", id));
+        apiParamMapper.physicalDeleteByOwner(id, "api");
         return R.ok();
     }
 
