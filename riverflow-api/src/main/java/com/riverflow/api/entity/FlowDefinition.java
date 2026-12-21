@@ -1,6 +1,8 @@
 package com.riverflow.api.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.riverflow.common.base.BaseEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -93,6 +95,18 @@ public class FlowDefinition extends BaseEntity {
      */
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private java.util.List<ApiParam> outputParamList;
+
+    /**
+     * 同步流程响应脚本ID（关联 wf_api_script），配置后响应由脚本渲染并直接写出
+     * 序列化为字符串输出，避免雪花ID经 JSON 到前端后精度丢失
+     */
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long resultScriptId;
+
+    /**
+     * 同步流程默认响应Content-Type，脚本未返回 contentType 时使用
+     */
+    private String resultContentType;
 
     /**
      * 流程图JSON（LogicFlow格式）

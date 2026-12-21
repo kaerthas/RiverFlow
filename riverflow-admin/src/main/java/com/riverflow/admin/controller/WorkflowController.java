@@ -171,6 +171,12 @@ public class WorkflowController {
                 if (definition.getOutputParams() == null) {
                     definition.setOutputParams(exist.getOutputParams());
                 }
+                if (definition.getResultScriptId() == null) {
+                    definition.setResultScriptId(exist.getResultScriptId());
+                }
+                if (definition.getResultContentType() == null) {
+                    definition.setResultContentType(exist.getResultContentType());
+                }
                 if (definition.getExecutionMode() == null || definition.getExecutionMode().isEmpty()) {
                     definition.setExecutionMode(exist.getExecutionMode());
                 }

@@ -32,11 +32,14 @@ public class GroovySandboxExecutor {
     private StringRedisTemplate redisTemplate;
 
     /**
-     * 脚本执行线程池
+     * 脚本执行线程池。
+     * 使用 SynchronousQueue（不排队）：任务提交即分配线程执行，
+     * 避免大容量队列导致 maxPoolSize 永不生效、任务排队时间被算进 future.get 超时。
+     * 超过 maxPoolSize 时由 CallerRunsPolicy 在调用线程兜底执行
      */
     private final ExecutorService scriptExecutor = new ThreadPoolExecutor(
-        2, 10, 60L, TimeUnit.SECONDS,
-        new LinkedBlockingQueue<>(100),
+        8, 32, 60L, TimeUnit.SECONDS,
+        new SynchronousQueue<>(),
         r -> {
             Thread t = new Thread(r, "groovy-script-pool");
             t.setDaemon(true);
@@ -70,6 +73,33 @@ public class GroovySandboxExecutor {
         "    def redis = args.redis\n" +
         "    def utils = args.utils\n";
 
+    /**
+     * 响应脚本专属模板：绑定 output/status/desc/time/businessKey/flowCode
+     * 与通用模板分开，避免这些常用变量名与业务脚本中的 def 声明冲突
+     */
+    private static final String RESPONSE_SCRIPT_TEMPLATE_PREFIX =
+        "import com.alibaba.fastjson2.JSON\n" +
+        "import com.alibaba.fastjson2.JSONObject\n" +
+        "import com.alibaba.fastjson2.JSONArray\n" +
+        "import cn.hutool.core.util.StrUtil\n" +
+        "import cn.hutool.core.date.DateUtil\n" +
+        "import cn.hutool.crypto.SecureUtil\n" +
+        "import cn.hutool.http.HttpUtil\n" +
+        "import cn.hutool.http.HttpRequest\n" +
+        "import com.riverflow.admin.infra.groovy.GroovyUtils\n" +
+        "\n" +
+        "def execute(Map args) {\n" +
+        "    def output = args.output\n" +
+        "    def status = args.status\n" +
+        "    def desc = args.desc\n" +
+        "    def time = args.time\n" +
+        "    def businessKey = args.businessKey\n" +
+        "    def flowCode = args.flowCode\n" +
+        "    def params = args.params\n" +
+        "    def instanceId = args.instanceId\n" +
+        "    def redis = args.redis\n" +
+        "    def utils = args.utils\n";
+
     private static final String SCRIPT_TEMPLATE_SUFFIX = "\n}";
 
     /**
@@ -80,6 +110,41 @@ public class GroovySandboxExecutor {
      * @return 执行结果
      */
     public JSONObject execute(String scriptContent, Map<String, Object> args) {
+        Object result = executeRaw(scriptContent, args);
+        if (result == null) {
+            return new JSONObject();
+        }
+        if (result instanceof JSONObject) {
+            return (JSONObject) result;
+        }
+        return JSON.parseObject(JSON.toJSONString(result));
+    }
+
+    /**
+     * 执行脚本并返回原始结果（不做 JSONObject 转换）
+     * 用于响应脚本等需要返回 String / Map 的场景
+     *
+     * @param scriptContent Groovy 脚本内容（execute 方法体）
+     * @param args          入参
+     * @return 脚本返回值原样返回
+     */
+    public Object executeRaw(String scriptContent, Map<String, Object> args) {
+        return doExecuteRaw(SCRIPT_TEMPLATE_PREFIX, scriptContent, args);
+    }
+
+    /**
+     * 执行同步流程响应脚本
+     * 使用专属模板，脚本内可直接使用 output/status/desc/time/businessKey/flowCode 变量
+     *
+     * @param scriptContent Groovy 脚本内容（execute 方法体）
+     * @param args          入参
+     * @return 脚本返回值原样返回（String 或 Map）
+     */
+    public Object executeResponseScript(String scriptContent, Map<String, Object> args) {
+        return doExecuteRaw(RESPONSE_SCRIPT_TEMPLATE_PREFIX, scriptContent, args);
+    }
+
+    private Object doExecuteRaw(String templatePrefix, String scriptContent, Map<String, Object> args) {
         if (scriptContent == null || scriptContent.trim().isEmpty()) {
             throw new IllegalArgumentException("脚本内容不能为空");
         }
@@ -92,29 +157,28 @@ public class GroovySandboxExecutor {
         // 注入 GroovyUtils 工具类，脚本中可通过 utils 或 GroovyUtils 直接调用
         args.putIfAbsent("utils", new GroovyUtils());
 
-        String fullScript = SCRIPT_TEMPLATE_PREFIX + scriptContent + SCRIPT_TEMPLATE_SUFFIX;
+        String fullScript = templatePrefix + scriptContent + SCRIPT_TEMPLATE_SUFFIX;
         String scriptMd5 = DigestUtils.md5DigestAsHex(fullScript.getBytes());
 
+        // 编译在调用线程完成，不计入脚本执行超时：
+        // 编译是平台开销（重启后首次执行触发，Windows 下类加载+磁盘IO可能达数秒），
+        // 缓存命中后后续调用不再编译；计时只针对脚本本身的执行
+        Script script = SCRIPT_CACHE.computeIfAbsent(scriptMd5, md5 -> {
+            long compileStart = System.currentTimeMillis();
+            GroovyShell shell = new GroovyShell();
+            Script compiled = shell.parse(fullScript);
+            log.info("Groovy脚本编译完成，耗时 {}ms", System.currentTimeMillis() - compileStart);
+            return compiled;
+        });
+
+        Future<Object> future = scriptExecutor.submit(() ->
+                script.invokeMethod("execute", new Object[]{args}));
+
         try {
-            Future<JSONObject> future = scriptExecutor.submit(() -> {
-                Script script = SCRIPT_CACHE.computeIfAbsent(scriptMd5, md5 -> {
-                    GroovyShell shell = new GroovyShell();
-                    return shell.parse(fullScript);
-                });
-
-                Object result = script.invokeMethod("execute", new Object[]{args});
-
-                if (result == null) {
-                    return new JSONObject();
-                }
-                if (result instanceof JSONObject) {
-                    return (JSONObject) result;
-                }
-                return JSON.parseObject(JSON.toJSONString(result));
-            });
-
             return future.get(scriptTimeoutSeconds, TimeUnit.SECONDS);
         } catch (TimeoutException e) {
+            // 超时后中断任务，避免僵尸任务继续占用线程
+            future.cancel(true);
             log.error("Groovy脚本执行超时（{}秒），已中断", scriptTimeoutSeconds);
             throw new RuntimeException("脚本执行超时（最大" + scriptTimeoutSeconds + "秒），请优化脚本或联系管理员");
         } catch (Exception e) {

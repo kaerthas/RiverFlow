@@ -77,6 +77,8 @@ public class FlowDefinitionServiceImpl extends ServiceImpl<FlowDefinitionMapper,
         target.setExecutionMode(source.getExecutionMode());
         target.setInputParams(source.getInputParams());
         target.setOutputParams(source.getOutputParams());
+        target.setResultScriptId(source.getResultScriptId());
+        target.setResultContentType(source.getResultContentType());
         target.setGraphJson(source.getGraphJson());
         target.setCreateTime(LocalDateTime.now());
         target.setUpdateTime(LocalDateTime.now());
@@ -152,6 +154,8 @@ public class FlowDefinitionServiceImpl extends ServiceImpl<FlowDefinitionMapper,
         target.setExecutionMode(source.getExecutionMode());
         target.setInputParams(source.getInputParams());
         target.setOutputParams(source.getOutputParams());
+        target.setResultScriptId(source.getResultScriptId());
+        target.setResultContentType(source.getResultContentType());
         target.setGraphJson(source.getGraphJson());
         target.setCreateTime(LocalDateTime.now());
         target.setUpdateTime(LocalDateTime.now());

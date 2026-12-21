@@ -159,7 +159,7 @@ public class OpenApiController {
         );
 
         // 合并流程默认入参与外部传入参数（外部参数优先级高）
-        Map<String, Object> mergedVars = mergeFlowInputParams(def.getInputParams(), variables);
+        Map<String, Object> mergedVars = mergeFlowInputParams(def, variables);
 
         if (mergedVars != null && !mergedVars.isEmpty()) {
             try {
@@ -223,7 +223,8 @@ public class OpenApiController {
      *               variables-初始上下文变量（可选）, timeoutMs-超时毫秒（可选，默认30000）
      */
       @PostMapping(value = "/flow/executeSync", consumes = "application/json")
-    public R<Map<String, Object>> executeSync(@RequestBody(required = false) Map<String, Object> params) {
+    public Object executeSync(@RequestBody(required = false) Map<String, Object> params,
+                              HttpServletResponse response) {
         if (params == null) {
             params = new HashMap<>();
         }
@@ -246,7 +247,7 @@ public class OpenApiController {
             }
         });
 
-        return doExecuteSync(flowCode, businessKey, variables, timeoutObj);
+        return doExecuteSync(flowCode, businessKey, variables, timeoutObj, response);
     }
 
     /**
@@ -255,11 +256,11 @@ public class OpenApiController {
      *   flowCode=xxx&businessKey=yyy&xmlStr=<?xml ... ?>
      */
     @PostMapping(value = "/flow/executeSync", consumes = "application/x-www-form-urlencoded")
-    public R<Map<String, Object>> executeSyncForm(HttpServletRequest request) {
+    public Object executeSyncForm(HttpServletRequest request, HttpServletResponse response) {
         Map<String, Object> flat = paramMapToFlat(request);
         log.info("[DEBUG] executeSyncForm 收到表单参数: keys={}, xmlStr长度={}", flat.keySet(),
                 flat.get("xmlStr") == null ? -1 : String.valueOf(flat.get("xmlStr")).length());
-        return executeSync(flat);
+        return executeSync(flat, response);
     }
 
     /**
@@ -269,9 +270,10 @@ public class OpenApiController {
      * body: { "applicant": {...}, "baseInfo": {...} }
      */
     @PostMapping(value = "/flow/executeSync/{flowCode}", consumes = "application/json")
-    public R<Map<String, Object>> executeSyncCustom(
+    public Object executeSyncCustom(
             @PathVariable String flowCode,
-            @RequestBody(required = false) Map<String, Object> params) {
+            @RequestBody(required = false) Map<String, Object> params,
+            HttpServletResponse response) {
         if (params == null) {
             params = new HashMap<>();
         }
@@ -291,7 +293,7 @@ public class OpenApiController {
                 variables.keySet(),
                 variables.get("xmlStr") == null ? -1 : String.valueOf(variables.get("xmlStr")).length());
 
-        return doExecuteSync(flowCode, businessKey, variables, timeoutObj);
+        return doExecuteSync(flowCode, businessKey, variables, timeoutObj, response);
     }
 
     /**
@@ -300,14 +302,15 @@ public class OpenApiController {
      *   /open/flow/executeSync/FLOW_XXX?businessKey=yyy&xmlStr=<?xml ... ?>
      */
     @PostMapping(value = "/flow/executeSync/{flowCode}", consumes = "application/x-www-form-urlencoded")
-    public R<Map<String, Object>> executeSyncCustomForm(
+    public Object executeSyncCustomForm(
             @PathVariable String flowCode,
-            HttpServletRequest request) {
+            HttpServletRequest request,
+            HttpServletResponse response) {
         Map<String, Object> flat = paramMapToFlat(request);
         log.info("[DEBUG] executeSyncCustomForm (FORM) flowCode={}, 原始Content-Type={}, flat.keys={}, xmlStr长度={}",
                 flowCode, request.getContentType(), flat.keySet(),
                 flat.get("xmlStr") == null ? -1 : String.valueOf(flat.get("xmlStr")).length());
-        return executeSyncCustom(flowCode, flat);
+        return executeSyncCustom(flowCode, flat, response);
     }
 
     /**
@@ -328,9 +331,12 @@ public class OpenApiController {
 
     /**
      * 同步执行流程公共逻辑
+     * 流程配置了响应脚本（resultScriptId）时，成功/失败均由脚本渲染并直接写出响应；
+     * 未配置时返回统一的 R(JSON) 结构
      */
-    private R<Map<String, Object>> doExecuteSync(String flowCode, String businessKey,
-                                                 Map<String, Object> variables, Object timeoutObj) {
+    private Object doExecuteSync(String flowCode, String businessKey,
+                                 Map<String, Object> variables, Object timeoutObj,
+                                 HttpServletResponse response) {
         if (flowCode == null || flowCode.isEmpty()) {
             return R.fail("flowCode不能为空");
         }
@@ -361,11 +367,12 @@ public class OpenApiController {
 
         // 同步执行只允许 SYNC 模式的流程
         if (!"SYNC".equals(def.getExecutionMode())) {
-            return R.fail("该流程不是同步流程，请使用 /open/flow/start 异步启动");
+            return syncFail(def, 500, "该流程不是同步流程，请使用 /open/flow/start 异步启动",
+                    businessKey, variables, response, null);
         }
 
         // 合并流程默认入参与外部传入参数（外部参数优先级高）
-        Map<String, Object> mergedVars = mergeFlowInputParams(def.getInputParams(), variables);
+        Map<String, Object> mergedVars = mergeFlowInputParams(def, variables);
 
         try {
             Map<String, Object> result = flowEngine.executeSync(
@@ -377,15 +384,134 @@ public class OpenApiController {
                     mergedVars,
                     timeoutMs
             );
+            if (hasResultScript(def)) {
+                return renderByScript(def, 200, "请求成功", result, businessKey, variables, response);
+            }
             return R.ok(result);
+        } catch (com.riverflow.common.exception.SyncFlowException e) {
+            // 同步流程失败：携带失败时刻的上下文快照，响应脚本可从中取业务变量（如流水号）
+            log.warn("同步流程执行失败: flowCode={}, error={}", flowCode, e.getMessage());
+            return syncFail(def, 500, e.getMessage(), businessKey, variables, response, e.getContextSnapshot());
         } catch (com.riverflow.common.exception.BusinessException e) {
             log.warn("同步流程执行失败: flowCode={}, error={}", flowCode, e.getMessage());
-            return R.fail(e.getMessage());
+            return syncFail(def, 500, e.getMessage(), businessKey, variables, response, null);
         } catch (Exception e) {
             log.error("同步流程执行异常: flowCode={}", flowCode, e);
-            return R.fail("同步流程执行异常: " + e.getMessage());
+            return syncFail(def, 500, "同步流程执行异常: " + e.getMessage(), businessKey, variables, response, null);
         }
   }
+
+    /**
+     * 同步流程失败出口：配置了响应脚本时由脚本渲染错误响应，否则返回 R.fail
+     * failOutput 为失败时刻的上下文快照（可能为 null），作为脚本的 output 变量
+     */
+    private Object syncFail(FlowDefinition def, int status, String desc, String businessKey,
+                            Map<String, Object> variables, HttpServletResponse response,
+                            Map<String, Object> failOutput) {
+        if (hasResultScript(def)) {
+            return renderByScript(def, status, desc, failOutput, businessKey, variables, response);
+        }
+        return R.fail(desc);
+    }
+
+    private boolean hasResultScript(FlowDefinition def) {
+        // 0 视为未配置（前端清除脚本时传 0，兼容 updateById 忽略 null 字段的策略）
+        return def != null && def.getResultScriptId() != null && def.getResultScriptId() > 0;
+    }
+
+    /**
+     * 执行响应脚本并把渲染结果直接写出到响应
+     * 脚本入参：output-流程输出Map status-状态码 desc-描述 time-时间戳(yyyyMMddHHmmss)
+     *          businessKey flowCode params-原始请求变量
+     * 脚本返回：String（按流程默认Content-Type写出）
+     *          或 Map [contentType: ..., body: ..., httpStatus: ...]（httpStatus 可选）
+     *          或未含 body 键的业务 Map（整体按 application/json 写出）
+     */
+    private Object renderByScript(FlowDefinition def, int status, String desc, Map<String, Object> output,
+                                  String businessKey, Map<String, Object> params,
+                                  HttpServletResponse response) {
+        ApiScript script = apiScriptService.getById(def.getResultScriptId());
+        if (script == null || script.getScriptContent() == null || script.getScriptContent().trim().isEmpty()) {
+            log.warn("同步流程响应脚本不存在或为空: flowCode={}, resultScriptId={}",
+                    def.getFlowCode(), def.getResultScriptId());
+            return R.fail("响应脚本不存在或为空: scriptId=" + def.getResultScriptId());
+        }
+
+        Map<String, Object> args = new HashMap<>();
+        args.put("output", output != null ? output : new HashMap<String, Object>());
+        args.put("status", status);
+        args.put("desc", desc);
+        args.put("time", java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss")));
+        args.put("businessKey", businessKey);
+        args.put("flowCode", def.getFlowCode());
+        args.put("params", params != null ? params : new HashMap<String, Object>());
+        args.put("redis", redisTemplate);
+
+        Object result;
+        try {
+            result = groovyExecutor.executeResponseScript(script.getScriptContent(), args);
+        } catch (Exception e) {
+            // 脚本执行失败时回退 JSON 错误响应，避免调用方拿到无法解析的内容
+            log.error("同步流程响应脚本执行失败: flowCode={}, scriptId={}", def.getFlowCode(), script.getId(), e);
+            return R.fail("响应脚本执行失败: " + e.getMessage());
+        }
+
+        String body;
+        String contentType = def.getResultContentType();
+        Integer httpStatus = null;
+        if (result instanceof Map) {
+            Map<?, ?> map = (Map<?, ?>) result;
+            Object bodyObj = map.get("body");
+            if (bodyObj != null) {
+                // 约定返回：{body, contentType, httpStatus}，按指定内容写出
+                body = String.valueOf(bodyObj);
+                Object ct = map.get("contentType");
+                if (ct != null && !ct.toString().isEmpty()) {
+                    contentType = ct.toString();
+                }
+                Object hs = map.get("httpStatus");
+                if (hs != null) {
+                    try {
+                        httpStatus = Integer.parseInt(hs.toString());
+                    } catch (NumberFormatException ignore) {
+                        log.warn("响应脚本返回的 httpStatus 无法解析，忽略: {}", hs);
+                    }
+                }
+            } else {
+                // 未按约定返回时，Map 视为业务数据整体按 JSON 写出
+                body = JSON.toJSONString(map);
+                contentType = "application/json";
+            }
+        } else {
+            body = result != null ? String.valueOf(result) : "";
+        }
+        if (contentType == null || contentType.isEmpty()) {
+            contentType = "application/xml;charset=UTF-8";
+        }
+
+        writeRawResponse(response, contentType, body, httpStatus);
+        return null; // 已直接写出响应
+    }
+
+    /**
+     * 按指定 Content-Type 直接写出响应体；contentType 未带 charset 时补 UTF-8
+     */
+    private void writeRawResponse(HttpServletResponse response, String contentType, String body, Integer httpStatus) {
+        try {
+            if (!contentType.toLowerCase().contains("charset")) {
+                contentType = contentType + ";charset=UTF-8";
+            }
+            response.setContentType(contentType);
+            if (httpStatus != null) {
+                response.setStatus(httpStatus);
+            }
+            response.getWriter().write(body);
+            response.getWriter().flush();
+        } catch (IOException e) {
+            log.error("响应脚本结果写出失败: {}", e.getMessage(), e);
+        }
+    }
 
     /**
      * 动态开放接口执行器
@@ -600,12 +726,22 @@ public class OpenApiController {
     }
 
     /**
-     * 合并流程默认入参与外部传入参数（外部参数优先级高）
+     * 合并流程默认入参与外部传入参数（外部参数优先级高）。
+     * 默认入参优先取参数表（wf_api_param），无记录时回退旧格式 inputParams JSON
      */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> mergeFlowInputParams(String inputParams, Map<String, Object> variables) {
+    private Map<String, Object> mergeFlowInputParams(FlowDefinition def, Map<String, Object> variables) {
         Map<String, Object> merged = new HashMap<>();
-        if (inputParams != null && !inputParams.isEmpty()) {
+        try {
+            Map<String, Object> defaultVars = apiParamService.buildFlowDefaultVars(def.getId());
+            if (defaultVars != null) {
+                merged.putAll(defaultVars);
+            }
+        } catch (Exception e) {
+            log.warn("读取流程参数表默认入参失败: flowId={}", def.getId(), e);
+        }
+        String inputParams = def.getInputParams();
+        if (merged.isEmpty() && inputParams != null && !inputParams.isEmpty()) {
             try {
                 Map<String, Object> defaultVars = JSON.parseObject(inputParams, Map.class);
                 if (defaultVars != null) {
@@ -763,6 +899,7 @@ public class OpenApiController {
         List<ApiParam> apiParams = apiParamService.list(
                 new QueryWrapper<ApiParam>()
                         .eq("api_id", api.getId())
+                        .eq("owner_type", "api")
                         .eq("del_flag", 0)
                         .orderByAsc("sort_no")
         );
@@ -995,7 +1132,7 @@ public class OpenApiController {
             );
 
             // 注入流程默认入参
-            Map<String, Object> defaultVars = mergeFlowInputParams(def.getInputParams(), null);
+            Map<String, Object> defaultVars = mergeFlowInputParams(def, null);
             if (defaultVars != null && !defaultVars.isEmpty()) {
                 try {
                     String existingContext = instance.getContextJson();

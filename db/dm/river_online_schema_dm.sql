@@ -692,6 +692,8 @@ CREATE TABLE RIVERFLOW.wf_flow_definition (
   execution_mode VARCHAR(20) NOT NULL DEFAULT 'ASYNC',
   input_params CLOB NULL,
   output_params CLOB NULL,
+  result_script_id BIGINT NULL,
+  result_content_type VARCHAR(100) NULL,
   PRIMARY KEY (id)
 );
 COMMENT ON TABLE RIVERFLOW.wf_flow_definition IS '流程定义';
@@ -713,6 +715,8 @@ COMMENT ON COLUMN RIVERFLOW.wf_flow_definition.del_flag IS '删除标志：0-正
 COMMENT ON COLUMN RIVERFLOW.wf_flow_definition.execution_mode IS '执行模式：ASYNC-异步(默认) SYNC-同步';
 COMMENT ON COLUMN RIVERFLOW.wf_flow_definition.input_params IS '同步流程默认入参(JSON)，启动时自动注入上下文';
 COMMENT ON COLUMN RIVERFLOW.wf_flow_definition.output_params IS '同步流程输出参数(JSON)，用于声明流程返回结果结构';
+COMMENT ON COLUMN RIVERFLOW.wf_flow_definition.result_script_id IS '同步流程响应脚本ID（关联 wf_api_script），配置后响应由脚本渲染并直接写出';
+COMMENT ON COLUMN RIVERFLOW.wf_flow_definition.result_content_type IS '同步流程默认响应Content-Type，脚本未返回 contentType 时使用';
 DROP INDEX IF EXISTS RIVERFLOW.idx_wf_flow_definition_uk_flow_code_ver;
 CREATE UNIQUE INDEX RIVERFLOW.idx_wf_flow_definition_uk_flow_code_ver ON RIVERFLOW.wf_flow_definition(flow_code, version);
 DROP INDEX IF EXISTS RIVERFLOW.idx_wf_flow_definition_item;

@@ -766,14 +766,14 @@ public class FlowEngine {
 
             if (System.currentTimeMillis() > deadline) {
                 handleSyncTimeout(instance, currentNode, syncLogs);
-                throw new com.riverflow.common.exception.BusinessException(
-                        "同步流程执行超时（限制" + timeoutMs + "ms）");
+                throw new com.riverflow.common.exception.SyncFlowException(
+                        "同步流程执行超时（限制" + timeoutMs + "ms）", snapshotContext(context));
             }
 
             if (FlowNodeTypeEnum.TIMER.getCode().equals(currentNode.getNodeType())) {
                 handleSyncFail(instance, currentNode, "同步流程不支持定时节点", syncLogs);
-                throw new com.riverflow.common.exception.BusinessException(
-                        "同步流程不支持定时节点: " + currentNode.getNodeName());
+                throw new com.riverflow.common.exception.SyncFlowException(
+                        "同步流程不支持定时节点: " + currentNode.getNodeName(), snapshotContext(context));
             }
 
             log.info("[同步流程实例:{}] 开始执行节点: {} (type={})",
@@ -794,15 +794,16 @@ public class FlowEngine {
                     result = NodeExecuteResult.success(new JSONObject());
                 } else {
                     handleSyncFail(instance, currentNode, result.getErrorMsg(), syncLogs);
-                    throw new com.riverflow.common.exception.BusinessException(
-                            "节点执行失败 [" + currentNode.getNodeName() + "]: " + result.getErrorMsg());
+                    throw new com.riverflow.common.exception.SyncFlowException(
+                            "节点执行失败 [" + currentNode.getNodeName() + "]: " + result.getErrorMsg(),
+                            snapshotContext(context));
                 }
             }
 
             if (result.isWaiting()) {
                 handleSyncFail(instance, currentNode, "同步流程不支持等待状态", syncLogs);
-                throw new com.riverflow.common.exception.BusinessException(
-                        "同步流程不支持等待状态: " + currentNode.getNodeName());
+                throw new com.riverflow.common.exception.SyncFlowException(
+                        "同步流程不支持等待状态: " + currentNode.getNodeName(), snapshotContext(context));
             }
 
             if (result.getData() != null) {
@@ -819,8 +820,8 @@ public class FlowEngine {
                         .findFirst().orElse(null);
                 if (entryNode == null) {
                     handleSyncFail(instance, currentNode, "循环跳转目标节点不存在: " + result.getNextEntryNodeId(), syncLogs);
-                    throw new com.riverflow.common.exception.BusinessException(
-                            "循环跳转目标节点不存在: " + result.getNextEntryNodeId());
+                    throw new com.riverflow.common.exception.SyncFlowException(
+                            "循环跳转目标节点不存在: " + result.getNextEntryNodeId(), snapshotContext(context));
                 }
                 log.info("[同步流程实例:{}] 循环回跳: 从 [{}] 到 [{}]",
                         instance.getId(), currentNode.getNodeName(), entryNode.getNodeName());
@@ -870,6 +871,21 @@ public class FlowEngine {
                 instance.getId(), totalCost, t1 - t0, t2 - t1, t3 - t2, nodeExecCost, persistCost, syncPersistInstance);
 
         return buildSyncOutput(currentNode, context);
+    }
+
+    /**
+     * 流程上下文快照（排除下划线开头的系统内部变量），用于同步流程失败时随异常带出业务变量
+     */
+    private Map<String, Object> snapshotContext(FlowContext context) {
+        Map<String, Object> snapshot = new HashMap<>();
+        if (context == null) return snapshot;
+        for (Map.Entry<String, Object> entry : context.toMap().entrySet()) {
+            String key = entry.getKey();
+            if (key != null && !key.startsWith("_")) {
+                snapshot.put(key, entry.getValue());
+            }
+        }
+        return snapshot;
     }
 
     private Map<String, Object> buildSyncOutput(FlowNode endNode, FlowContext context) {

@@ -56,6 +56,29 @@ public class GroovyUtils {
     }
 
     /**
+     * XML 特殊字符转义，用于脚本拼接 XML 响应时转义业务数据
+     */
+    public static String escapeXml(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String s = String.valueOf(value);
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '&': sb.append("&amp;"); break;
+                case '<': sb.append("&lt;"); break;
+                case '>': sb.append("&gt;"); break;
+                case '"': sb.append("&quot;"); break;
+                case '\'': sb.append("&apos;"); break;
+                default: sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
      * 判断字符串是否不为空
      */
     public static boolean isNotBlank(CharSequence str) {
