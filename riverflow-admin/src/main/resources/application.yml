@@ -123,6 +123,20 @@ captcha:
   slider-tolerant: 0.006
   # 文字点选匹配容差（点击位置百分比，相对于背景图宽度），需覆盖一个文字块的范围
   click-tolerant: 0.03
+  # 题图加噪：下发前对背景图叠加随机噪点与干扰曲线，干扰 OCR 识别与模板匹配建库
+  noise:
+    enabled: true
+  # generate/check 会话绑定：验证码 id 绑定发起方 IP/UA，check 时必须同源且一次性消耗
+  # 拦截"A 机器批量拉图离线求解、B 机器集中提交"的分工式自动化
+  # 内网多出口导致取图与提交 IP 不一致时可设为 false
+  session-bind:
+    enabled: true
+  # check 失败计数与锁定：同一 IP 连续失败达到阈值后锁定，锁定期间 generate/check 一律拒绝
+  check-lock:
+    # 触发锁定的失败次数
+    max-fail-times: 5
+    # 锁定时长（分钟）
+    lock-minutes: 10
   # 二次验证 token 绑定：校验通过后 token 绑定发起方 IP/UA，登录时必须一致且一次性消费
   # 内网多出口导致验证码与登录请求 IP 不一致时可设为 false
   token-bind:
