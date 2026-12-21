@@ -153,6 +153,11 @@ public class FlowContext implements Serializable {
             log.debug("忽略空变量写入: key={}, value={}", key, value);
             return;
         }
+        // Groovy 脚本的插值字符串是 GString 而非 java.lang.String，
+        // 直接落库/响应会被 fastjson 拆成 {values,strings} 畸形结构，写入前统一转为 String
+        if (value instanceof groovy.lang.GString) {
+            value = value.toString();
+        }
         if (!scopeStack.isEmpty()) {
             Map<String, Object> currentScope = scopeStack.peek();
             if (currentScope.containsKey(key)) {
