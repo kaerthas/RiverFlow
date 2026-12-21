@@ -16,7 +16,14 @@
           <el-form-item label="应用">
             <el-input v-model="keyword" placeholder="搜索应用名称 / 编码" clearable style="width: 240px" @keyup.enter="handleSearch" @clear="handleSearch" />
           </el-form-item>
+          <el-form-item label="接口地址">
+            <el-input v-model="apiUrlKeyword" placeholder="搜索原始接口地址，定位所属应用" clearable style="width: 280px" @keyup.enter="handleSearch" @clear="handleSearch" />
+          </el-form-item>
         </el-form>
+        <span v-if="matchedAppIds !== null" class="match-summary">
+          匹配 {{ matchedApiCount }} 个接口，涉及 {{ filteredApps.length }} 个应用
+          <el-button link type="primary" size="small" @click="clearApiUrlSearch">清除</el-button>
+        </span>
       </div>
       <div class="search-actions">
         <span class="toolbar-total">共 {{ pagination.total }} 个应用</span>
@@ -65,11 +72,11 @@
         </div>
       </div>
 
-      <el-empty v-if="!loading && filteredApps.length === 0" description="暂无应用，点击右上角新建" style="grid-column: 1 / -1" />
+      <el-empty v-if="!loading && filteredApps.length === 0" :description="matchedAppIds !== null ? '没有原始接口地址匹配的应用' : '暂无应用，点击右上角新建'" style="grid-column: 1 / -1" />
     </div>
 
-    <!-- 网格模式分页：仅当超过一页时显示，避免单页时的视觉噪音 -->
-    <div v-if="viewMode === 'grid' && pagination.total > pagination.size" class="grid-pagination">
+    <!-- 网格模式分页：仅当超过一页时显示，避免单页时的视觉噪音；接口地址匹配模式下全量展示，不分页 -->
+    <div v-if="viewMode === 'grid' && matchedAppIds === null && pagination.total > pagination.size" class="grid-pagination">
       <el-pagination
         v-model:current-page="pagination.page"
         v-model:page-size="pagination.size"
@@ -130,7 +137,7 @@
           </template>
         </el-table-column>
       </el-table>
-      <div class="rf-pagination">
+      <div v-if="matchedAppIds === null" class="rf-pagination">
         <el-pagination
           v-model:current-page="pagination.page"
           v-model:page-size="pagination.size"
@@ -205,13 +212,22 @@ const keyword = ref('')
 const totalApiCount = ref(0)
 const viewMode = ref('grid')
 
+/* 按原始接口地址搜索：命中的接口所属应用 id 集合，null 表示未激活 */
+const apiUrlKeyword = ref('')
+const matchedAppIds = ref(null)
+const matchedApiCount = ref(0)
+
 const pagination = reactive({
   page: 1,
   size: 12,
   total: 0
 })
 
-const filteredApps = computed(() => appList.value)
+/* 接口地址匹配模式下只展示命中接口所在的应用 */
+const filteredApps = computed(() => {
+  if (matchedAppIds.value === null) return appList.value
+  return appList.value.filter(app => matchedAppIds.value.has(String(app.id)))
+})
 
 /* 应用图标配色：按 appCode 稳定取色 */
 const iconPalettes = [
@@ -237,6 +253,11 @@ async function loadAppList() {
   try {
     const params = { page: pagination.page, size: pagination.size }
     if (keyword.value) params.keyword = keyword.value
+    // 接口地址匹配模式：全量加载后按命中的 appId 过滤，命中应用可能分布在不同分页
+    if (matchedAppIds.value !== null) {
+      params.page = 1
+      params.size = 999
+    }
     const res = await getApiAppList(params)
     const list = res.list || res.records || res || []
     pagination.total = Number(res.total) || 0
@@ -253,6 +274,9 @@ async function loadAppList() {
       }
     }
     appList.value = list
+    if (matchedAppIds.value !== null) {
+      pagination.total = filteredApps.value.length
+    }
   } finally {
     loading.value = false
   }
@@ -267,9 +291,32 @@ async function loadTotalApiCount() {
   }
 }
 
-function handleSearch() {
+async function handleSearch() {
   pagination.page = 1
+  const urlKeyword = apiUrlKeyword.value && apiUrlKeyword.value.trim()
+  if (urlKeyword) {
+    // 按原始接口地址检索接口目录，收集命中接口所属的应用 id
+    try {
+      const res = await getApiCatalogList({ page: 1, size: 999, url: urlKeyword })
+      const apis = res.list || res.records || res || []
+      matchedApiCount.value = Number(res.total) || apis.length
+      matchedAppIds.value = new Set(
+        apis.filter(a => a.appId !== null && a.appId !== undefined).map(a => String(a.appId))
+      )
+    } catch (e) {
+      matchedAppIds.value = new Set()
+      matchedApiCount.value = 0
+    }
+  } else {
+    matchedAppIds.value = null
+    matchedApiCount.value = 0
+  }
   loadAppList()
+}
+
+function clearApiUrlSearch() {
+  apiUrlKeyword.value = ''
+  handleSearch()
 }
 
 /* 切换网格/列表视图时，重置到第一页并应用各自的默认分页大小 */
@@ -404,6 +451,14 @@ onMounted(() => {
   font-size: 13px;
   color: var(--rf-text-muted);
   margin-right: 8px;
+}
+
+.match-summary {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--rf-text-secondary);
+  margin-left: 8px;
 }
 
 .app-grid {
