@@ -933,7 +933,7 @@ onMounted(() => {
 <style scoped lang="scss">
 .api-mgr-page {
   display: flex;
-  height: calc(100vh - 100px);
+  min-height: calc(100vh - 100px);
   gap: 16px;
   position: relative;
 }
@@ -970,18 +970,7 @@ onMounted(() => {
   }
 
   .rf-table-card {
-    flex: 1;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    .el-table {
-      flex: 1;
-      overflow: auto;
-    }
-
     .rf-pagination {
-      flex-shrink: 0;
       padding-top: 12px;
     }
   }
