@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
+import java.util.Map;
 
 /**
  * 节点执行结果
@@ -114,5 +115,17 @@ public class NodeExecuteResult implements Serializable {
     public NodeExecuteResult withTerminateChain(boolean terminateChain) {
         this.terminateChain = terminateChain;
         return this;
+    }
+
+    /**
+     * 条件节点的条件结果（condition 节点把 conditionResult 放在 data 里），
+     * 供 true/false 类型的出边直接判断分支走向
+     */
+    public Boolean getConditionResult() {
+        if (data instanceof Map) {
+            Object value = ((Map<?, ?>) data).get("conditionResult");
+            return value instanceof Boolean ? (Boolean) value : null;
+        }
+        return null;
     }
 }

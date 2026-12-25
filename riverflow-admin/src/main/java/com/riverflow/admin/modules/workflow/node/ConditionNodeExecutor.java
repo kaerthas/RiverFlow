@@ -14,7 +14,7 @@ import java.util.Map;
 
 /**
  * 条件判断节点执行器
- * 解析 configJson 中的 conditionExpression，使用 SpEL 求值
+ * 解析 configJson 中的 conditionExpression（兼容前端字段 expression），使用 SpEL 求值
  */
 @Slf4j
 @Component
@@ -45,7 +45,11 @@ public class ConditionNodeExecutor implements NodeExecutor {
         }
 
         JSONObject config = JSON.parseObject(configJson);
+        // 前端设计器保存的字段为 expression，兼容历史数据中的 conditionExpression
         String expression = config.getString("conditionExpression");
+        if (expression == null || expression.trim().isEmpty()) {
+            expression = config.getString("expression");
+        }
 
         if (expression == null || expression.trim().isEmpty()) {
             log.warn("条件节点缺少表达式: nodeId={}", node.getNodeId());

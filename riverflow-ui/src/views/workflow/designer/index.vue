@@ -662,8 +662,14 @@
               <el-form-item label="条件类型">
                 <el-radio-group v-model="selectedEdge.properties.conditionType" @change="updateEdgeProperties">
                   <el-radio-button label="default">默认</el-radio-button>
-                  <el-radio-button label="success">成功</el-radio-button>
-                  <el-radio-button label="fail">失败</el-radio-button>
+                  <template v-if="isConditionSourceEdge">
+                    <el-radio-button label="true">条件成立</el-radio-button>
+                    <el-radio-button label="false">条件不成立</el-radio-button>
+                  </template>
+                  <template v-else>
+                    <el-radio-button label="success">成功</el-radio-button>
+                    <el-radio-button label="fail">失败</el-radio-button>
+                  </template>
                   <el-radio-button label="custom">自定义</el-radio-button>
                 </el-radio-group>
               </el-form-item>
@@ -1001,6 +1007,12 @@ const testLoading = ref(false)
 
 const selectedNode = ref(null)
 const selectedEdge = ref(null)
+// 选中连线的源节点是否为条件节点：决定连线配置是否显示"条件成立/不成立"选项
+const isConditionSourceEdge = computed(() => {
+  if (!selectedEdge.value || !lf) return false
+  const sourceNode = lf.getNodeDataById(selectedEdge.value.sourceNodeId)
+  return sourceNode && sourceNode.type === 'condition'
+})
 const inputMappings = ref([])
 const outputMappings = ref([])
 const datasourceOptions = ref([])

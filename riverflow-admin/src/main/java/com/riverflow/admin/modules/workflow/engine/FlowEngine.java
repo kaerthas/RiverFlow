@@ -1003,6 +1003,13 @@ public class FlowEngine {
         if ("fail".equals(conditionType)) {
             return !result.isSuccess();
         }
+        // 条件节点出边：true=条件成立、false=条件不成立，直接读条件结果
+        if ("true".equals(conditionType)) {
+            return Boolean.TRUE.equals(result.getConditionResult());
+        }
+        if ("false".equals(conditionType)) {
+            return Boolean.FALSE.equals(result.getConditionResult());
+        }
         if ("custom".equals(conditionType)) {
             String expression = edge.getConditionExpression();
             if (expression == null || expression.isEmpty()) {
